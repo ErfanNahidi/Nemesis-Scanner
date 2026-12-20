@@ -2,6 +2,8 @@
 
 [فارسی](README_FA.md) · [Full Manual](MANUAL.md)
 
+Nemesis Scanner is also available with a desktop interface: [GUI](https://github.com/ErfanNahidi/Nemesis-Scanner-GUI/blob/main/README.md).
+
 Nemesis Scanner is a Python command-line interface around Nmap. It can scan explicitly authorized targets, correlate discovered services with local vulnerability signatures, optionally query the NIST National Vulnerability Database (NVD), inspect selected services, and write reports.
 
 > Use only on systems and networks that you own or are explicitly authorized to assess. Scanning can disrupt services and may require elevated privileges.

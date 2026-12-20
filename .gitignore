@@ -1,0 +1,21 @@
+# Python caches and environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Packaging output
+/build/
+/dist/
+/*.spec
+
+# Local application data
+/reports/
+/core/nvd_cache.json
+
+# Editors and operating systems
+.vscode/
+*.code-workspace
+.DS_Store
+Thumbs.db
