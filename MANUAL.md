@@ -1,304 +1,432 @@
-# Nemesis Scanner v4.2.0 — Full Manual
+# Nemesis Scanner — Full Manual / راهنمای تخصصی
 
-[English README](README.md) · [راهنمای فارسی](README_FA.md)
+**Version 4.2.0** · Author: Erfan Nahidi · © 2026 — all rights reserved
 
-## 1. Overview
+This is the technical reference. For a quick introduction see [README](README.md) (فارسی) or [README_EN.md](English).
 
-Nemesis Scanner is a Python command-line interface around Nmap. It supports authorized network scans, service and version discovery, local vulnerability-signature matching, optional online NVD lookup, selected active service checks, and reports.
+---
 
-The application has two distinct uses:
+## Table of Contents
 
-- **Scan a target:** starts Nmap and creates a new result.
-- **Review a saved result:** reads the latest JSON report for an IP and reviews it without starting Nmap.
+1. [Requirements & Installation](#1-requirements--installation)
+2. [Command Line Reference](#2-command-line-reference)
+3. [Scan Modes & Technical Behavior](#3-scan-modes--technical-behavior)
+4. [Vulnerability Engine (CPE / EPSS / KEV)](#4-vulnerability-engine)
+5. [Website & Domain Intelligence](#5-website--domain-intelligence)
+6. [Deep Inspection Probes](#6-deep-inspection-probes)
+7. [Scan Diff & Attack Chains](#7-scan-diff--attack-chains)
+8. [Scheduled Scans](#8-scheduled-scans)
+9. [Configuration & API Keys](#9-configuration--api-keys)
+10. [Reports & Output Formats](#10-reports--output-formats)
+11. [Interactive Menu Map](#11-interactive-menu-map)
+12. [Data Storage & Files](#12-data-storage--files)
+13. [Legal & Authorized Use](#13-legal--authorized-use)
 
-Only scan systems covered by explicit authorization. Agree on the target scope, testing window, rate, and notification plan with the owner. Reports can include sensitive network and software-version data.
+---
 
-## 2. Installation
+## 1. Requirements & Installation
 
-### 2.1 Prerequisites
+**System requirements**
 
-- Python 3.8 or newer.
-- Nmap 7.80 or newer available on `PATH`.
-- Dependencies listed in `requirements.txt`.
-- Internet access for online NVD/Vulners lookup and Git updates.
+| Component | Requirement |
+|---|---|
+| Python | 3.10+ (tested on 3.15) |
+| Nmap | system package, on PATH |
+| OS | Linux, Windows, macOS |
+| Rights | root/admin optional — scans automatically degrade safely |
 
-Some Nmap scan types and OS detection require elevated privileges. Run with the least privilege required by the selected scan and local policy.
+**Python dependencies** (`requirements.txt`): `python-nmap`, `colorama` (optional on Linux), `requests`, `jinja2` (optional, HTML reports).
 
-### 2.2 Install Nmap
-
-Debian/Ubuntu:
-
-```bash
-sudo apt update
-sudo apt install nmap
-```
-
-macOS:
-
-```bash
-brew install nmap
-```
-
-Windows: install Nmap from [nmap.org](https://nmap.org/download.html) and add it to `PATH`.
-
-### 2.3 Install Python requirements
-
-For packaged Linux installations, use the distribution package and launch the application with
-`nemesis-scanner-cli`. This command can coexist with the GUI launcher `nemesis-scanner-gui`.
-The AppImage is launched directly from its downloaded file.
-
-From the project directory:
+**Install methods**
 
 ```bash
-python -m pip install -r requirements.txt
+# Debian/Ubuntu
+sudo apt install ./dist/nemesis-scanner-cli_4.2.0_amd64.deb
+
+# Fedora/RHEL
+sudo dnf install ./dist/nemesis-scanner-cli-4.2.0-1.x86_64.rpm
+
+# Arch
+sudo pacman -U ./dist/nemesis-scanner-cli-4.2.0-1-x86_64.pkg.tar.zst
+
+# AppImage (any distro)
+chmod +x dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage && ./dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage
+
+# From source
+git clone https://github.com/ErfanNahidi/Nemesis-Scanner.git
+cd Nemesis-Scanner/CLI
+python3 -m pip install -r requirements.txt
+python3 cli.py
 ```
 
-The required runtime packages are `python-nmap`, `requests`, and `colorama`. `Jinja2` is optional and enables HTML reports; without it, JSON and CSV reports are still available.
-
-### 2.4 Optional API keys
-
-- **NVD:** request a key from [NVD](https://nvd.nist.gov/developers/request-an-api-key). It may improve rate limits for Online queries.
-- **Vulners:** optional key from [Vulners](https://vulners.com); used only for exploit enrichment in supported flows.
-
-Do not put secrets in public repositories, screenshots, or shared reports.
-
-## 3. Launching the CLI
-
-Interactive mode:
+**Build packages locally**
 
 ```bash
-python cli.py
+./build-linux.sh           # AppImage + DEB + RPM + Pacman on Linux
+pwsh build-windows.ps1     # Windows exe via PyInstaller
 ```
 
-Direct mode:
+**Verify installation**
 
 ```bash
-python cli.py 192.0.2.10 -m quick
+python3 cli.py --help
+nmap --version
+python3 -m unittest discover -s tests   # 54 tests
 ```
 
-`192.0.2.10` is reserved for documentation. Replace it only with an authorized target.
+---
 
-Force the interactive menu:
+## 2. Command Line Reference
 
-```bash
-python cli.py --interactive
+```
+cli.py [targets...] [options]
 ```
 
-The terminal UI uses the red Nemesis ASCII logo and compact numbered menus. Non-TTY output disables ANSI colors.
+### Core options
 
-## 4. Main menu
+| Option | Description |
+|---|---|
+| `targets` | one or more IPs, hostnames, or CIDR ranges |
+| `-m, --mode MODE` | `quick` (default), `common`, `full`, `turbo`, `custom` |
+| `-t, --threads N` | concurrent targets (default 10) |
+| `--vuln-check` | enable vulnerability correlation |
+| `--vuln-source` | `offline` (default) or `online` (NVD live queries) |
+| `--stealth` | slow timing (`-T2`), fragmentation-friendly |
+| `--aggressive` | fast timing (`-T5`, min-rate 2000) |
+| `--turbo` | 15 critical ports, insane timing |
+| `--fragment` | Nmap `-f` (needs root) |
+| `--source-port N` | Nmap `--source-port` |
+| `--spoof-mac MAC` | Nmap `--spoof-mac` (needs root) |
+| `--decoys LIST` | Nmap `-D` (needs root) |
+| `--ttl N` | Nmap `--ttl` |
+| `--nmap-args STR` | raw extra arguments appended to the Nmap command |
+| `--skip-ping` | do not add `-Pn` |
+| `--ipv6` | scan over IPv6 |
 
-The main menu offers:
+### Output options
 
-1. **Network Discovery & Port Scanning:** choose a network scan preset.
-2. **Vulnerability Assessment:** review a saved result by IP or open new vulnerability-scan presets.
-3. **Full Attack Surface Analysis:** choose a combined scan preset.
-4. **About:** project and version information.
-5. **Update & Maintenance:** Git update and Python dependency actions.
-0. **Exit.**
+| Option | Description |
+|---|---|
+| `-o, --output BASE` | write `BASE.json` / `.csv` / `.html` |
+| `--format FMT` | `json` (default), `csv`, `html`, `all` |
+| `--auto-save` | save to `reports/<target>_<timestamp>.<fmt>` |
+| `--verbose` | show data sources, HTTP details, logs |
 
-Menu input is numeric. Invalid choices are rejected and the menu remains available.
+### Special modes
 
-## 5. Network scan presets
+| Option | Description |
+|---|---|
+| `--diff OLD NEW` | compare two saved reports and exit |
+| `--run-schedules` | execute due scheduled scans (for cron) and exit |
+| `--config FILE` | JSON config; fills options not passed explicitly |
+| `--email ADDR` | send report by email (needs `smtp` block in config) |
+| `--slack URL` | send report to a Slack webhook |
+| `--interactive` | force the interactive menu |
 
-| Preset | Behavior | Relative duration |
-| --- | --- | --- |
-| Quick TCP | Curated common TCP/UDP ports | Shortest general preset |
-| Full TCP | TCP ports 1–65535 plus the configured UDP list | Longest preset |
-| Turbo | Limited critical TCP/UDP list and aggressive Nmap timing | Fast, limited coverage |
-| Stealth SYN | Uses slower Nmap timing; may require elevated privileges | Slower |
-| IPv6 | Adds Nmap IPv6 mode | Depends on target/network |
-| Custom | Passes user-provided extra Nmap arguments | Depends on arguments |
-
-Port coverage and duration are approximate. Filtering, dropped packets, target response, privileges, and network quality can greatly change run time. Turbo deliberately checks fewer ports and can miss services.
-
-After selecting a preset, the menu asks for the target. It then asks whether to save a report automatically. When enabled, choose JSON, CSV, or HTML. The destination is `./reports/`.
-
-## 6. Vulnerability assessment
-
-### 6.1 Review a saved result
-
-Choose **Vulnerability Assessment → Review a previous result**, enter an IPv4 or IPv6 address, and select the review level. The tool finds the latest matching JSON report in `reports/` using report-file modification time. If no report exists for that IP, run an authorized scan and save its report first.
-
-| Level | Inputs | Network activity |
-| --- | --- | --- |
-| Quick | Existing report findings | None |
-| Medium | Existing findings plus local signatures in `core/static_vulns.json` | None |
-| Deep | Medium findings plus fresh NVD lookups for up to six services | NVD HTTP requests only; no new Nmap scan |
-
-Deep requests are limited to six services in the report to bound the number of online lookups. NVD can still rate-limit or delay requests. An optional NVD API key can help with rate limits.
-
-If a fresh NVD request fails and a matching response is cached, the cached result is returned with `data_source=local_cache_fallback`; the UI indicates that it is not fresh data. Successful fresh responses are stored in the per-user data directory (`~/.local/share/nemesis-scanner/` on Linux/macOS or `%LOCALAPPDATA%\\nemesis-scanner\\` on Windows).
-
-After review, the user may save the reviewed findings separately. The output is `reports/<target>_review.json`.
-
-### 6.2 New vulnerability scan presets
-
-The menu provides:
-
-- **Quick:** essential port preset with vulnerability correlation enabled.
-- **Medium:** common port range and version detection.
-- **Deep:** common scan plus online options and deep inspection.
-- **Web checks:** HTTP header/TLS inspection preset.
-- **Directory services:** common scan with optional extra Nmap arguments.
-- **Custom:** choose mode, Nmap vulnerability scripts, source, API keys, and deep inspection.
-
-For supported presets, choose the CVE source:
-
-- **Offline:** local signature matching; no NVD request.
-- **Online:** fresh NVD query for discovered services. Successful responses populate the NVD cache.
-
-The local signature file is `core/static_vulns.json`. It is manually maintained; the application does not automatically download or update this file. Online NVD results are separate from these local signatures.
-
-## 7. Full Attack Surface Analysis presets
-
-The combined menu offers Standard, Aggressive, Stealth, and Turbo. Each option starts a new scan with the corresponding Nmap and vulnerability settings. The menu asks whether to save the resulting report. Review later through the saved-result workflow by IP.
-
-## 8. Scan mode details
-
-| Mode | TCP selection | UDP selection | Notes |
-| --- | --- | --- | --- |
-| `quick` | Curated list of about 38 common ports | Curated common list | Shorter list; service detection depends on vulnerability settings. |
-| `common` | 1–1000 | Configured common UDP list | Version detection enabled. |
-| `full` | 1–65535 | Configured common UDP list | Can take a long time. |
-| `turbo` | Curated critical list | Curated critical list | Uses T5, high packet rate, short timeouts, and limited port coverage. |
-| `custom` | Nmap arguments | Nmap arguments | Use `--nmap-args` to supply extra Nmap flags. |
-
-The Turbo arguments include `-Pn` by default, no DNS lookup, no retries, and a 30-second host timeout. These are configuration values, not a guarantee of total scan duration.
-
-## 9. CLI argument reference
-
-```text
-usage: cli.py [targets ...] [options]
-
-Targets:
-  IP address, hostname, or CIDR
-
-Options:
-  -m, --mode MODE          quick|common|full|custom|turbo (default: quick)
-  -t, --threads N          parallel target tasks (default: 10)
-  -o, --output NAME        output base path, no extension
-  --format FORMAT          json|csv|html|all (default: json)
-  --vuln-check             enable vulnerability correlation / Nmap scripts
-  --vuln-source SOURCE     offline|online (default: offline)
-  --nvd-key KEY            NVD API key
-  --vulners-key KEY        Vulners API key
-  --nmap-args ARGS         additional Nmap arguments
-  --stealth                slower stealth timing profile
-  --aggressive             aggressive timing profile
-  --turbo                  turbo port/timing profile
-  --fragment               request Nmap IP fragmentation
-  --source-port PORT       set source port
-  --spoof-mac MAC          set MAC address option
-  --decoys LIST            comma-separated Nmap decoy values
-  --ttl VALUE              packet TTL
-  --auth-check             reserved option; no current scan action
-  --auto-save              save a timestamped report under reports/
-  --deep-inspect           enable deep service checks (default enabled)
-  --no-deep-inspect        disable deep service checks
-  --skip-ping              allow Nmap host discovery instead of default -Pn
-  --ipv6                   IPv6 scan mode
-  --email ADDRESS          send the report by email (requires smtp block in --config)
-  --slack URL              send the report to a Slack webhook
-  --config FILE            JSON config file; fills options not passed explicitly
-  --interactive            force the interactive menu
-```
+Unknown options cause an immediate parser error (they are never silently ignored).
 
 ### Examples
 
 ```bash
-# Quick scan of an authorized host
-python cli.py 192.0.2.10 -m quick
+# Quick scan with local CVE matching, JSON report
+python3 cli.py 192.168.1.20 -m quick --vuln-check --auto-save --format json
 
-# Common scan, local vulnerability correlation, timestamped JSON report
-python cli.py 192.0.2.10 -m common --vuln-check --vuln-source offline --auto-save
+# Full scan, all ports, live NVD data, every output format
+python3 cli.py 10.0.0.5 -m full --vuln-check --vuln-source online -o audit_10.0.0.5 --format all
 
-# Write JSON, CSV, and HTML using an explicit output base
-python cli.py 192.0.2.10 -m common --vuln-check -o reports/assessment --format all
+# Scan a /24 range with 20 workers
+python3 cli.py 192.168.1.0/24 -m turbo -t 20
 
-# Force interactive mode
-python cli.py --interactive
+# Compare two saved reports
+python3 cli.py --diff reports/host_20260101.json reports/host_20260201.json
+
+# Run due scheduled scans from cron
+python3 cli.py --run-schedules
 ```
 
-`--format all` applies to the explicit `-o` output path and writes all three extensions. Auto-save writes one chosen format. In non-interactive mode, auto-save with `--format all` selects JSON.
+---
 
-## 10. Reports
+## 3. Scan Modes & Technical Behavior
 
-### Formats
+| Mode | Ports | Timing | Notes |
+|---|---|---|---|
+| `quick` | ~38 TCP + common UDP | `-T5`, host-timeout 45s | default; with `--vuln-check` uses `--version-intensity 3` |
+| `common` | top 1,000 TCP | `-T4` | heavier version detection (intensity 5) |
+| `full` | all 65,535 TCP | `-T4`, host-timeout 8m | longest; combined with vuln scripts |
+| `turbo` | 15 critical ports | `-T5`, min-rate 10000, max-rtt 100ms | `-n` (no DNS), tight timeouts |
+| `custom` | user-defined | — | use `--nmap-args` freely |
 
-- **Console:** colored summary of target, OS, services, modules, and findings.
-- **JSON:** complete structured result including raw service data.
-- **CSV:** rows for services and associated vulnerability fields.
-- **HTML:** styled report generated when Jinja2 is installed.
+**Privilege-aware behavior:** the scanner detects root/admin at runtime. `-O` (OS detection), `-sS` (SYN), `-f`, `--spoof-mac`, and `-D` are only added when privileges allow; otherwise it automatically falls back to `-sT` and skips OS detection. Scans never fail just because you are not root.
 
-### Paths
+**False-empty fallback:** if a script-heavy scan reports a host up but zero TCP services, the scanner automatically retries with a safe plain TCP scan (`-sT -p 1-1000`) before concluding the host is closed.
 
-- Scan: `reports/<sanitized-target>_<YYYYMMDD_HHMMSS>.<ext>`.
-- Review: `reports/<target>_review.json`.
+**CIDR handling:** range targets are aggregated; results are keyed per-host. IPv6 targets get `-6` and their `ipv6` address entries are read correctly.
 
-Reports may contain internal IPs, service banners, product versions, CVE findings, and timestamps. Store and share them according to your organization’s data-handling rules.
+---
 
-## 11. Vulnerability data and caching
+## 4. Vulnerability Engine
 
-### Local signatures
+### 4.1 Local signatures
 
-`core/static_vulns.json` contains manually maintained service/product-version signatures. Its JSON structure maps keys such as `"smb,1.0"` to a list of description strings. To add an entry, preserve valid JSON and the same key/list structure. The scanner does not automatically update this file.
+`core/static_vulns.json` — version-based signatures matched offline. No network needed.
 
-### NVD cache
+### 4.2 CPE-exact NVD matching (online mode)
 
-Online queries go to the NVD CVE API. Successful results are cached in the per-user data directory and can be reused by an Offline lookup for an exactly matching query term. Online requests are fresh; cache is only used for Offline lookup or as a labeled fallback if NVD is unavailable.
+Plain keyword search against NVD produces many false positives. Nemesis instead:
 
-NVD keyword results are candidates, not confirmation that a CVE affects the device. Confirm the exact vendor, product, version, configuration, and advisory before making remediation decisions.
+1. Maps each discovered product to its official CPE (`core/vulnerability/cpe.py`, 150+ product mappings, e.g. `Apache httpd` → `cpe:2.3:a:apache:http_server`)
+2. Queries NVD with `virtualMatchString` for that CPE + version
+3. **Post-filters** results by the CVE's affected version ranges (`versionStartIncluding` / `versionEndExcluding`), so only CVEs that truly affect the discovered version survive
+4. Falls back to keyword search only for products without a CPE mapping
 
-### Vulners and Exploit-DB
+### 4.3 EPSS + KEV enrichment
 
-Vulners search requires a Vulners API key. Exploit-DB links are search URLs for manual reference; the tool does not execute exploits.
+For every CVE with an ID, the engine fetches (batched, cached):
 
-## 12. Service inspection and severity
+- **EPSS** from FIRST — probability of exploitation within 30 days, shown as a percentile badge
+- **KEV** from CISA's Known Exploited Vulnerabilities catalog — boolean flag, cached 24h
 
-When deep inspection is enabled, the scanner performs checks such as anonymous FTP login attempts, HTTP security-header checks, and TLS protocol/certificate checks. These are active requests to discovered services and must only be used within authorized scope.
+Reports show `[KEV]` and `[EPSS 94.2%]` badges so prioritization reflects real attacker behavior, not just CVSS.
 
-Severity and CVSS availability depend on the source record. Local signature severity is inferred from simple description keywords; it is not a vendor-confirmed risk score. NVD CVSS information is more specific, but still requires validation against the actual installed product/version.
+### 4.4 Vulners exploit enrichment (optional)
 
-## 13. Dependency list
+With a Vulners API key configured, each CVE additionally receives up to 5 exploit references (title + URL).
 
-- `python-nmap`: Python interface to the Nmap executable.
-- `requests`: online NVD and Vulners HTTP requests.
-- `colorama`: colored console reports.
-- `jinja2` (optional): HTML report generation.
+### 4.5 Caching
 
-`PyYAML` and `tqdm` are not currently required by the code. The `--config` option loads a JSON file whose keys fill any option not passed on the command line (for example `{"threads": 4, "mode": "full"}`); explicit flags always win. To use `--email`, add an `"smtp"` object with `server`, `port`, `user`, `password`, and `from` keys to that file. Unknown arguments make the CLI exit with an error instead of being ignored.
+All NVD responses are cached in `~/.local/share/nemesis-scanner/nvd_cache.json` (per-user data dir). Offline mode reads this cache, so a machine that was once online keeps giving CVE results.
 
-## 14. Troubleshooting
+---
 
-**Nmap executable not found**
+## 5. Website & Domain Intelligence
 
-Install Nmap and make sure `nmap` is available on `PATH`.
+A dependency-free engine (`core/webintel.py`) with three depth levels:
 
-**Permission denied or incomplete scan**
+| Level | What runs |
+|---|---|
+| `passive` | DNS records (A/AAAA/MX/TXT/NS/SOA/CAA via raw UDP packets), WHOIS (raw TCP port 43, IANA referral → registry), HTTP headers, TLS certificate details |
+| `standard` | passive + technology fingerprinting (40+ signatures: servers, CMS, frameworks, CDN, WAF), security header audit, cookie flags, dangerous HTTP methods, 33 sensitive paths, IP geolocation (free ip-api.com), SPF/DMARC evaluation |
+| `deep` | standard + subdomain discovery (certificate transparency via crt.sh + 80-prefix DNS wordlist, 20 parallel workers) + AXFR zone-transfer probing per nameserver |
 
-Some scan types require elevated privileges. Confirm authorization and use only the privilege level required for the selected scan.
+**Access:** menu option 5, or Quick Check (option 4) for domains, or `web <domain>` command.
 
-**No saved report for the IP**
+**Implementation notes:**
 
-Run an authorized scan, enable auto-save, and verify a JSON report exists in `reports/` for the same IP.
+- DNS client encodes/decodes BER packets by hand — compression pointers and TXT multi-part strings handled
+- WHOIS follows the IANA `whois:` referral to the authoritative registry, with a TLD→server fallback table
+- Sensitive-path checks require content markers (e.g. `/.git/config` must contain `[core]`) so SPA catch-all routes do not produce false positives
+- Zone-transfer success is a HIGH finding with the responding nameserver named
 
-**Deep review takes time or returns fewer results**
+---
 
-Deep performs up to six NVD requests. Network delays, NVD rate limiting, service/product keyword quality, and API availability affect the result.
+## 6. Deep Inspection Probes
 
-**Cache fallback notice appears**
+Active probing beyond Nmap, run in a thread pool (never blocking the event loop):
 
-NVD was unavailable; the displayed cached entries are not fresh. Retry later if current data is required.
+| Probe | Target | Finding |
+|---|---|---|
+| FTP anonymous login | tcp/21 | HIGH if `230` login succeeds |
+| HTTP security headers | web ports | missing HSTS/CSP/XFO/etc. by severity |
+| Cookie flags | web ports | missing HttpOnly / Secure |
+| Dangerous methods | web ports | PUT/DELETE/TRACE per Allow or OPTIONS |
+| Sensitive paths | web ports | 33 paths with content verification |
+| TLS protocol weaknesses | any TLS port | TLSv1 / TLSv1.1 still accepted |
+| TLS cipher audit | any TLS port | RC4/3DES/MD5/NULL/export/anon suites |
+| TLS certificate checks | any TLS port | expired, self-signed, untrusted, ≤14 days left |
+| SNMP community check | udp/161 | default communities (`public`, `private`, …) accepted — real BER-encoded GetRequest, no library |
 
-**HTML output is skipped**
+All probes are read-only. Nothing is written to the target.
 
-Install Jinja2 in the Python environment used to run Nemesis Scanner.
+---
 
-**Python import errors**
+## 7. Scan Diff & Attack Chains
 
-Activate the intended environment and run `python -m pip install -r requirements.txt` using that same Python interpreter.
+### 7.1 Scan diff
 
-## 15. Legal notice
+```bash
+python3 cli.py --diff old.json new.json
+```
 
-Nemesis Scanner is for authorized security assessment only. Obtain explicit permission, define the scope, and coordinate testing windows before scanning. The maintainers assume no responsibility for unauthorized use, service impact, or damages.
+Compares services and findings between two saved reports:
+
+- **Newly exposed services** — ports that answered now but not before
+- **New vulnerabilities/findings** — keyed by CVE ID or check name
+- **Resolved items** — findings that disappeared
+- **Worsened severity** — same finding, higher severity
+
+Works across report types (network scans and web-intel profiles) because it normalizes both formats. Also available interactively: menu 6 → option 3.
+
+### 7.2 Attack-chain correlation
+
+Findings are grouped into deterministic attack narratives (`core/attack_chain.py`):
+
+| Chain | Trigger examples | Severity |
+|---|---|---|
+| Exposed management interface | admin console, Tomcat manager, Swagger, actuator | HIGH |
+| Credential exposure | `.git/config`, `.env`, heap dumps, DB dumps | CRITICAL |
+| Anonymous service access | anonymous FTP, default SNMP, server-status | HIGH |
+| Legacy remote access | telnet, VNC, RDP exposure | MEDIUM |
+| Email spoofing | missing/permissive SPF, DMARC p=none | MEDIUM |
+| Weak transport | obsolete TLS, weak ciphers, cert problems | MEDIUM |
+| DNS misconfiguration | AXFR allowed | HIGH |
+
+Each chain ships with the matched evidence and a remediation-oriented narrative. Access: menu 6 → option 4.
+
+---
+
+## 8. Scheduled Scans
+
+Schedules live in `schedules.json` inside the per-user data directory. No daemon is installed — execution happens only when something calls the scanner.
+
+```bash
+# Add via menu: 6 → 6 (hourly / daily / weekly / monthly)
+# Or run due schedules from cron:
+17 3 * * *  cd /path/to/CLI && /usr/bin/python3 cli.py --run-schedules
+```
+
+Behavior of `--run-schedules`:
+
+1. Loads all schedules, checks `last_run` against cadence
+2. Runs each due entry (web profile for domains)
+3. Saves a JSON report to `reports/` per run
+4. Records `last_run` on success
+
+systemd-timer equivalent:
+
+```ini
+# ~/.config/systemd/user/nemesis-scan.timer
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+---
+
+## 9. Configuration & API Keys
+
+### 9.1 The free tier (default)
+
+Everything works with **zero configuration**: NVD (rate-limited), EPSS, KEV, ip-api.com, crt.sh. No key needed.
+
+### 9.2 Personal keys (optional)
+
+| Key | Benefit | Where |
+|---|---|---|
+| NVD | higher request rate limit | menu 7, or `NEMESIS_NVD_KEY` env var |
+| Vulners | exploit references per CVE | menu 7, or `NEMESIS_VULNERS_KEY` env var |
+
+Keys are stored in `settings.json` in the per-user data directory with restricted semantics (never in the repo, never in reports). Precedence: explicit argument > environment variable > saved settings > free tier.
+
+### 9.3 JSON config file
+
+```json
+{
+  "threads": 4,
+  "mode": "full",
+  "smtp": {
+    "server": "smtp.example.com",
+    "port": 587,
+    "user": "alerts@example.com",
+    "password": "app-password",
+    "from": "scanner@example.com"
+  }
+}
+```
+
+```bash
+python3 cli.py 10.0.0.5 --config scan.json --email boss@example.com
+```
+
+Explicit CLI flags always win over config values.
+
+---
+
+## 10. Reports & Output Formats
+
+### JSON
+
+Complete structured output: target, OS, timestamp, services, raw service data, module classification, vulnerabilities with CVE/CWE/CVSS vector/EPSS/KEV, and `_meta` (generator, version, author). Web-intel profiles additionally carry DNS, WHOIS, TLS, technologies, subdomains, findings.
+
+### CSV
+
+Columns: Proto/Port, Service, Product, Version, CVE, CWE, Severity, CVSS, CVSS Vector, EPSS %, KEV, Description, Exploit Links. Cells are neutralized against spreadsheet formula injection.
+
+### HTML
+
+Self-contained page with severity-colored rows, KEV/EPSS/exploit/CWE badges, summary box (totals + critical/high/KEV counts), and an authorship footer. All values auto-escaped (Jinja2 `autoescape=True`).
+
+### Notification channels
+
+- `--email ADDR` — HTML body, requires the `smtp` config block (STARTTLS)
+- `--slack URL` — posts a summary message to a webhook
+
+### Report locations
+
+- Manual `-o BASE` → `BASE.json` / `.csv` / `.html` in the current directory
+- `--auto-save` and interactive saves → `reports/<target>_<YYYYmmdd>_<HHMMSS>.<fmt>`
+- Review results → `reports/<target>_review.json` (excluded from "latest report" lookups)
+
+All writes are atomic (temp file + rename) — no half-written reports on crash.
+
+---
+
+## 11. Interactive Menu Map
+
+```
+Main Menu
+├── 1  Scan a device or network        (quick/full/turbo/stealth/IPv6/custom)
+├── 2  Check for vulnerabilities       (review saved / new vuln scan presets)
+├── 3  Full attack surface analysis    (standard/aggressive/stealth/turbo)
+├── 4  Quick check                     (auto device-vs-website flow)
+├── 5  Website & domain intel          (passive/standard/deep)
+├── 6  Reports & history               (open/diff/attack-chains/scheduler/rescan)
+├── 7  API & data sources              (free status, add/remove keys)
+├── 8  Update & maintenance            (git pull, pip install, pip list)
+├── 9  About
+└── 0  Exit
+```
+
+**Input handling:** numbers open submenus; `?` shows the beginner help card; `glossary` shows the term glossary; expert commands work directly: `4 example.com`, `scan 1.2.3.4`, `web example.com`, `check`, `vuln`, `full`, `reports`, `keys`, `update`, `about`, `exit`.
+
+**Recent targets:** every scan records its target (up to 15). In any target prompt, press Enter on an empty line to get the numbered recent list.
+
+---
+
+## 12. Data Storage & Files
+
+Per-user data directory (`~/.local/share/nemesis-scanner/` on Linux, `%LOCALAPPDATA%\nemesis-scanner\` on Windows):
+
+| File | Purpose |
+|---|---|
+| `nvd_cache.json` | cached NVD responses (used by offline mode too) |
+| `settings.json` | optional API keys |
+| `recent_targets.json` | scan history (15 entries) |
+| `schedules.json` | scheduled scans |
+| `offline_cve_db.json` | snapshot metadata from offline DB updates |
+
+Project directory:
+
+| Path | Purpose |
+|---|---|
+| `reports/` | all saved reports |
+| `core/static_vulns.json` | offline vulnerability signatures |
+| `core/vulnerability/cpe.py` | product→CPE mapping table |
+| `core/webintel.py` | website/domain intelligence engine |
+| `core/scan_diff.py`, `core/attack_chain.py`, `core/schedules.py` | analysis modules |
+
+---
+
+## 13. Legal & Authorized Use
+
+Nemesis Scanner performs **read-only** network probes: port scanning, DNS/WHOIS lookups, HTTP header analysis, TLS inspection. It never exploits, never writes to targets, never brute-forces credentials.
+
+**Only run it against infrastructure you own or have documented written permission to assess.** Unauthorized scanning is illegal in most jurisdictions. You are solely responsible for compliance with all applicable laws and the rules of any network you touch.
+
+The author is not liable for misuse. Redistribution of this software without the author's written permission is prohibited — see `LICENSE`.
+
+---
+
+*Nemesis Scanner 4.2.0 — Copyright © 2026 Erfan Nahidi*
