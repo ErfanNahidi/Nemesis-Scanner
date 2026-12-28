@@ -1,0 +1,43 @@
+name: Linux CLI release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the released source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nmap dpkg-dev rpm pandoc
+          python -m pip install --upgrade pip
+          pip install pyinstaller python-nmap colorama requests jinja2
+      - name: Build Linux packages
+        run: |
+          chmod +x build-linux.sh
+          ./build-linux.sh || true
+      - name: List built artifacts
+        run: ls -la dist/ || true
+      - name: Attach packages to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+          fail_on_unmatched_files: false
