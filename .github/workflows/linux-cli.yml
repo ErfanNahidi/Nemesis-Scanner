@@ -22,13 +22,18 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y nmap dpkg-dev rpm pandoc
+          sudo apt-get install -y nmap dpkg-dev rpm pandoc libfuse2
           python -m pip install --upgrade pip
           pip install pyinstaller python-nmap colorama requests jinja2
+      - name: Install appimagetool
+        run: |
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          echo "APPIMAGETOOL=/tmp/appimagetool" >> "$GITHUB_ENV"
       - name: Build Linux packages
         run: |
           chmod +x build-linux.sh
-          ./build-linux.sh || true
+          ./build-linux.sh
       - name: List built artifacts
         run: ls -la dist/ || true
       - name: Attach packages to the release
@@ -40,4 +45,4 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.pkg.tar.zst
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true

@@ -15,6 +15,7 @@ command -v nmap >/dev/null || { echo "Nmap is required at runtime; install it be
 if [[ "${SKIP_PYINSTALLER:-0}" != "1" ]]; then
     python -m PyInstaller --noconfirm --clean --onefile --name nemesis-scanner \
         --collect-submodules nmap \
+        --hidden-import nmap \
         --add-data "core/static_vulns.json:core" \
         cli.py
 fi
@@ -24,7 +25,7 @@ STAGE="$ROOT/build/package-root"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/doc/nemesis-scanner-cli"
 install -m 0755 "$DIST/nemesis-scanner" "$STAGE/usr/bin/nemesis-scanner-cli"
-install -m 0644 README.md README_FA.md MANUAL.md LICENSE \
+install -m 0644 README.md README_EN.md MANUAL.md LICENSE \
     "$STAGE/usr/share/doc/nemesis-scanner-cli/"
 
 DEB_ROOT="$ROOT/build/deb-root"
@@ -47,7 +48,7 @@ dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DIST/nemesis-scanner-cli_${VER
 RPM_TOP="$ROOT/build/rpmbuild"
 mkdir -p "$RPM_TOP/SOURCES" "$RPM_TOP/SPECS" "$RPM_TOP/BUILD" "$RPM_TOP/BUILDROOT" "$RPM_TOP/RPMS" "$RPM_TOP/SRPMS" "$RPM_TOP/tmp"
 cp "$DIST/nemesis-scanner" "$RPM_TOP/SOURCES/nemesis-scanner"
-cp README.md README_FA.md MANUAL.md LICENSE "$RPM_TOP/SOURCES/"
+cp README.md README_EN.md MANUAL.md LICENSE "$RPM_TOP/SOURCES/"
 cat > "$RPM_TOP/SPECS/nemesis-scanner-cli.spec" <<EOF
 Name:           nemesis-scanner-cli
 Version:        ${VERSION}
@@ -57,7 +58,7 @@ License:        MIT
 URL:            https://github.com/ErfanNahidi/Nemesis-Scanner
 Source0:        nemesis-scanner
 Source1:        README.md
-Source2:        README_FA.md
+Source2:        README_EN.md
 Source3:        MANUAL.md
 Source4:        LICENSE
 Requires:       nmap
@@ -78,7 +79,7 @@ install -pm0644 %{SOURCE1} %{SOURCE2} %{SOURCE3} %{SOURCE4} %{buildroot}%{_docdi
 %files
 %{_bindir}/nemesis-scanner-cli
 %{_docdir}/%{name}/README.md
-%{_docdir}/%{name}/README_FA.md
+%{_docdir}/%{name}/README_EN.md
 %{_docdir}/%{name}/MANUAL.md
 %license %{_docdir}/%{name}/LICENSE
 
@@ -95,7 +96,7 @@ ARCH_ROOT="$ROOT/build/arch-root"
 rm -rf "$ARCH_ROOT"
 mkdir -p "$ARCH_ROOT/usr/bin" "$ARCH_ROOT/usr/share/doc/nemesis-scanner-cli"
 install -m 0755 "$DIST/nemesis-scanner" "$ARCH_ROOT/usr/bin/nemesis-scanner-cli"
-install -m 0644 README.md README_FA.md MANUAL.md LICENSE \
+install -m 0644 README.md README_EN.md MANUAL.md LICENSE \
     "$ARCH_ROOT/usr/share/doc/nemesis-scanner-cli/"
 cat > "$ARCH_ROOT/.PKGINFO" <<EOF
 pkgname = nemesis-scanner-cli
@@ -117,7 +118,7 @@ APPDIR="$ROOT/build/NemesisScanner.AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/doc/nemesis-scanner-cli"
 install -m 0755 "$DIST/nemesis-scanner" "$APPDIR/usr/bin/nemesis-scanner"
-install -m 0644 README.md README_FA.md MANUAL.md LICENSE \
+install -m 0644 README.md README_EN.md MANUAL.md LICENSE \
     "$APPDIR/usr/share/doc/nemesis-scanner-cli/"
 install -m 0644 assets/nemesis-scanner.png "$APPDIR/nemesis-scanner.png"
 cat > "$APPDIR/AppRun" <<'EOF'
