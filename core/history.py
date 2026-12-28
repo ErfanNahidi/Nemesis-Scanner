@@ -21,7 +21,7 @@ DEFAULT_HISTORY_PATH = user_data_dir() / "recent_targets.json"
 class RecentTargetStore:
     """Track the last N targets scanned by the application."""
 
-    def __init__(self, path: str | Path = DEFAULT_HISTORY_PATH, limit: int = 5):
+    def __init__(self, path: str | Path = DEFAULT_HISTORY_PATH, limit: int = 15):
         self.path = Path(path)
         self.limit = max(1, int(limit))
         self.path.parent.mkdir(parents=True, exist_ok=True)

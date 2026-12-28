@@ -100,6 +100,7 @@ def apply_config(args, config: dict) -> None:
 def prompt_recent_target() -> str:
     recent = RecentTargetStore().get_recent()
     if not recent:
+        print_warning("No previous targets yet - this is your first scan.")
         return ""
     print(f"{Colors.CYAN}Recent scanned targets:{Colors.RESET}")
     for idx, target in enumerate(recent, 1):
@@ -321,7 +322,9 @@ class ScannerMenu:
                     print_error(f"Invalid option {choice!r}.")
                     pause()
                     continue
-                target = input(f"{Colors.CYAN}Address to check (IP, hostname, or website): {Colors.RESET}").strip()
+                target = input(f"{Colors.CYAN}Address to check (IP, hostname, or website) or press Enter for recent: {Colors.RESET}").strip()
+                if not target:
+                    target = prompt_recent_target()
             if not target:
                 print(f"{Colors.RED}Address required!{Colors.RESET}")
                 pause()
@@ -348,6 +351,10 @@ class ScannerMenu:
                     }, verbose=False)
                     ScannerMenu._plain_language_summary(profile.get("findings", []))
                     last_result = ("web", profile)
+                    RecentTargetStore().add_target(
+                        profile.get("domain", target), scan_mode="quick-check",
+                        status="success", source="quick-check",
+                    )
 
                     # Classic scan on the resolved IP so ports and CVEs still show up
                     resolved_ips = profile.get("dns", {}).get("A", [])
@@ -685,7 +692,9 @@ class ScannerMenu:
                     pause()
                     continue
                 level = levels[choice_level]
-                target = input(f"{Colors.CYAN}Website or domain (e.g. example.com or https://site.com): {Colors.RESET}").strip()
+                target = input(f"{Colors.CYAN}Website or domain (e.g. example.com) or press Enter for recent: {Colors.RESET}").strip()
+                if not target:
+                    target = prompt_recent_target()
             if not target:
                 print(f"{Colors.RED}Target required!{Colors.RESET}")
                 pause()
@@ -702,6 +711,11 @@ class ScannerMenu:
                 print_error(f"Web intelligence failed: {error}")
                 pause()
                 continue
+
+            RecentTargetStore().add_target(
+                profile.get("domain", target), scan_mode=f"web-{level}",
+                status="success", source="web-intel",
+            )
 
             Reporter.console_report({"web_intel": profile, "target": target,
                                      "timestamp": profile.get("timestamp", ""),
