@@ -10,6 +10,8 @@
 
 </div>
 
+> 💻 رابط گرافیکی می‌خوای؟ نسخه GUI هم هست: [Nemesis Scanner GUI](https://github.com/ErfanNahidi/Nemesis-Scanner-GUI)
+
 ---
 
 ## چرا Nemesis؟

@@ -10,6 +10,8 @@ English · [فارسی](README.md) · [Full Manual](MANUAL.md)
 
 </div>
 
+> 💻 Prefer a GUI? There's a graphical version too: [Nemesis Scanner GUI](https://github.com/ErfanNahidi/Nemesis-Scanner-GUI)
+
 ---
 
 ## Why Nemesis?
