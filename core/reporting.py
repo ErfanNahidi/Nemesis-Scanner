@@ -23,6 +23,7 @@ except ImportError:  # ANSI codes work natively on Linux/macOS terminals
         YELLOW = "\033[1;33m"
         GREEN = "\033[1;32m"
         RED = "\033[1;31m"
+        WHITE = "\033[1;37m"
         MAGENTA = "\033[1;35m"
         LIGHTRED_EX = "\033[1;91m"
         BLUE = "\033[1;34m"
