@@ -6,8 +6,12 @@
 | Debian/Ubuntu | `.deb` |
 | Fedora/RHEL | `.rpm` |
 | Arch | `.pkg.tar.zst` |
-| AppImage | `.AppImage` |
+| Linux binary (older CPUs, pre-AVX2) | `NemesisScanner-CLI-4.2.0-x86_64` |
+| AppImage (modern CPUs) | `.AppImage` |
 | Windows | `NemesisScanner.exe` |
+
+**CPU note / سازگاری CPU:** اگر AppImage یا بسته‌ها روی سیستم قدیمی با `SIGILL` کرش کرد، از باینری standalone استفاده کن — روی Ivy Bridge build شده و روی هر CPU از SSE4.2 به بالا اجرا می‌شه.
+If packages crash with SIGILL on older hardware, use the standalone `NemesisScanner-CLI-4.2.0-x86_64` binary (built on Ivy Bridge, runs from SSE4.2 up).
 
 پیش‌نیاز: [Nmap](https://nmap.org/download.html)
 
