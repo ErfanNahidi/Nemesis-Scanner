@@ -117,39 +117,29 @@
 
 ## 12. Bug Fixes Since 4.1.1 / رفع باگ‌ها از نسخه ۴.۱.۱
 
-**EN:**
-- Scanning a range of addresses (like `192.168.1.0/24`) used to fail silently — fixed.
-- Scans without admin/root rights used to fail completely — now they automatically use safe settings.
-- IPv6 scans work, including the fallback path.
-- Certificate checks now really verify expiry and self-signed certificates.
-- HTML reports are protected against injected malicious content; CSV reports are protected against spreadsheet formula attacks.
-- Unknown command-line options now show an error instead of being silently ignored.
-- `--config`, `--email`, and `--slack` options now actually work.
-- Reports are written safely (no half-written files on crash).
-- 54 automated tests now protect the project (was 2).
+**EN:** **20 bugs fixed in total.** The 5 most important ones:
 
-**FA:**
-- اسکن بازه آدرس (مثل `192.168.1.0/24`) بی‌صدا شکست می‌خورد — رفع شد.
-- اسکن بدون دسترسی admin/root کاملاً شکست می‌خورد — حالا خودش از تنظیمات امن استفاده می‌کند.
-- اسکن IPv6 کار می‌کند، شامل مسیر fallback.
-- بررسی گواهی‌ها حالا واقعاً انقضا و self-signed بودن را چک می‌کند.
-- گزارش‌های HTML در برابر تزریق محتوای مخرب محافظت می‌شوند؛ گزارش‌های CSV در برابر حمله فرمول صفحه‌گسترده.
-- گزینه‌های ناشناخته خط فرمان حالا خطا می‌دهند به‌جای نادیده‌گرفتن.
-- گزینه‌های `--config`، `--email` و `--slack` حالا واقعاً کار می‌کنند.
-- گزارش‌ها به‌صورت امن نوشته می‌شوند (فایل نیمه‌کاره در صورت کرش نمی‌ماند).
-- ۵۴ تست خودکار حالا از پروژه محافظت می‌کنند (قبلاً ۲ بود).
+1. **Address ranges silently failed** — scanning something like `192.168.1.0/24` produced no results with no error message. Fixed.
+2. **Scans without admin/root crashed completely** — now the scanner automatically drops to safe settings (-sT instead of -sS, skips OS detection).
+3. **Certificate checks did nothing** — expiry and self-signed checks never ran because of a broken verification setup. Now they really work.
+4. **False "saved" message** — auto-save claimed a report was written even when the format was invalid and no file existed. Now it tells the truth.
+5. **Security holes in reports** — HTML reports could execute injected malicious content (XSS) and CSV reports could run formulas in Excel. Both are now neutralized.
+
+Plus: IPv6 fallback works, `--config`/`--email`/`--slack` actually work, unknown CLI options now error out, reports write safely, and 54 automated tests protect the project (was 2).
+
+**FA:** **در مجموع ۲۰ باگ رفع شد.** ۵ مورد مهم:
+
+1. **بازه آدرس‌ها بی‌صدا شکست می‌خورد** — اسکن چیزی مثل `192.168.1.0/24` بدون خطا و بدون نتیجه بود. رفع شد.
+2. **اسکن بدون admin/root کاملاً کرش می‌کرد** — حالا اسکنر خودش به تنظیمات امن برمی‌گردد (به‌جای -sS از -sT استفاده و تشخیص OS را رد می‌کند).
+3. **بررسی گواهی‌ها کاری نمی‌کرد** — چک انقضا و self-signed به‌خاطر تنظیم خراب هرگز اجرا نمی‌شد. حالا واقعاً کار می‌کند.
+4. **پیام «ذخیره شد» دروغین** — auto-save ادعا می‌کرد گزارش نوشته شده حتی وقتی فرمت نامعتبر بود و هیچ فایلی وجود نداشت. حالا واقعیت را می‌گوید.
+5. **حفره امنیتی در گزارش‌ها** — گزارش HTML می‌توانست محتوای مخرب تزریق‌شده را اجرا کند (XSS) و گزارش CSV می‌توانست در اکسل فرمول اجرا کند. هر دو خنثی شدند.
+
+به‌علاوه: fallback مربوط به IPv6 کار می‌کند، `--config`/`--email`/`--slack` واقعاً کار می‌کنند، گزینه‌های ناشناخته خط فرمان خطا می‌دهند، گزارش‌ها امن نوشته می‌شوند و ۵۴ تست خودکار از پروژه محافظت می‌کنند (قبلاً ۲ بود).
 
 ---
 
-## 13. Your Name Is Protected / نام شما محافظت می‌شود
-
-**EN:** Your name (Erfan Nahidi) and copyright are now written into the top of every source file, inside every generated report, and on the About page. The LICENSE file clearly forbids redistribution without your written permission and explains how to report stolen copies. This does not make copying impossible, but it makes proving ownership and filing takedowns (like GitHub DMCA) straightforward.
-
-**FA:** نام شما (عرفان ناهیدی) و کپی‌رایت حالا در بالای هر فایل سورس، داخل هر گزارش تولیدشده و در صفحه About نوشته شده است. فایل LICENSE به‌وضوح بازنشر بدون اجازه کتبی شما را ممنوع کرده و راه گزارش کپی‌های دزدیده‌شده را توضیح می‌دهد. این کار کپی‌کردن را ناممکن نمی‌کند، اما اثبات مالکیت و ثبت شکایت (مثل DMCA گیت‌هاب) را ساده می‌کند.
-
----
-
-## 14. Version Tag / تگ نسخه
+## 13. Version Tag / تگ نسخه
 
 **EN:** Version 4.2.0 is committed and tagged locally as `v4.2.0`. **Nothing was pushed to GitHub** — publishing happens only when you decide.
 
