@@ -3,6 +3,7 @@ name: Linux CLI release assets
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: write
