@@ -338,7 +338,7 @@ class ScannerMenu:
             last_result = None
             try:
                 if looks_like_domain:
-                    # Website intelligence covers domains comprehensively
+                    # Full domain pass: web intelligence AND the classic port/CVE scan
                     from core.webintel import profile_website
                     profile = profile_website(target, level="standard")
                     Reporter.console_report({
@@ -348,6 +348,16 @@ class ScannerMenu:
                     }, verbose=False)
                     ScannerMenu._plain_language_summary(profile.get("findings", []))
                     last_result = ("web", profile)
+
+                    # Classic scan on the resolved IP so ports and CVEs still show up
+                    resolved_ips = profile.get("dns", {}).get("A", [])
+                    scan_target = resolved_ips[0] if resolved_ips else target
+                    print(f"\n{Colors.CYAN}Now scanning {scan_target} for open ports and known weaknesses...{Colors.RESET}")
+                    args = build_scan_args([scan_target], mode="quick", threads=12,
+                                           vuln_check=True, deep_inspect=True,
+                                           auto_save=False, vuln_source="offline")
+                    run_scan_sync(args.targets, args, Colors)
+                    last_result = ("combo", (profile, scan_target))
                 else:
                     # Devices get a quick network scan with vulnerability checks
                     args = build_scan_args([target], mode="quick", threads=12,
@@ -383,6 +393,14 @@ class ScannerMenu:
             output_path = auto_save_filename(str(payload.get("domain", "web")), "json")
             Reporter.json_report(payload, output_path)
             print_success(f"Profile saved to {output_path}")
+        elif kind == "combo":
+            from cli.scan_runner import auto_save_filename
+            from core.reporting import Reporter
+            profile, scan_target = payload
+            output_path = auto_save_filename(str(profile.get("domain", "web")), "json")
+            Reporter.json_report(profile, output_path)
+            print_success(f"Web profile saved to {output_path}")
+            print_info("Network-scan results save via the auto-save prompt inside the scan flow.")
         else:
             print_info("Network scans save via the auto-save prompt inside the scan flow.")
 

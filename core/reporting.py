@@ -157,6 +157,15 @@ class Reporter:
         print(Fore.CYAN + "=" * 70 + Style.RESET_ALL)
 
         dns = profile.get("dns", {})
+        ipv4s = dns.get("A", [])
+        ipv6s = dns.get("AAAA", [])
+        if ipv4s or ipv6s:
+            print(Fore.GREEN + "\n[IP Addresses]")
+            for ip_value in ipv4s:
+                print(f"  {Fore.WHITE}{ip_value}{Style.RESET_ALL}  (IPv4)")
+            for ip_value in ipv6s:
+                print(f"  {ip_value}  (IPv6)")
+
         if dns:
             print(Fore.GREEN + "\n[DNS Records]")
             for record_type, values in dns.items():
