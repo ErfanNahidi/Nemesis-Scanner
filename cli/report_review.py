@@ -1,3 +1,10 @@
+# =============================================================================
+#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
+#  Personal project of Erfan Nahidi. All rights reserved.
+#  Do not remove this notice. Redistribution without written permission
+#  from the author is prohibited. See LICENSE for terms.
+# =============================================================================
 from datetime import datetime
 
 from cli.ui import Colors, confirm, pause, print_error, print_success, render_menu
@@ -34,8 +41,6 @@ def review_saved_result():
             continue
 
         api_key = None
-        if choice == "3":
-            api_key = input(f"{Colors.CYAN}NVD API key (optional; press Enter to skip): {Colors.RESET}").strip() or None
         level = {"1": "quick", "2": "medium", "3": "deep"}[choice]
         print(f"{Colors.MUTED}Loading {level} review for {report.get('target', target_ip)}...{Colors.RESET}")
         result = analyze_saved_report(report, level=level, api_key=api_key)

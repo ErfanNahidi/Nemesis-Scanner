@@ -1,4 +1,4 @@
-# Nemesis Scanner نسخهٔ 4.1.1
+# Nemesis Scanner نسخهٔ 4.2.0
 
 [English](README.md) · [راهنمای کامل](MANUAL.md)
 
@@ -40,17 +40,17 @@ Nemesis Scanner یک رابط خط فرمان Python برای Nmap است. می�
 
 ```bash
 # Debian / Ubuntu
-sudo apt install ./dist/nemesis-scanner-cli_4.1.1_amd64.deb
+sudo apt install ./dist/nemesis-scanner-cli_4.2.0_amd64.deb
 
 # Fedora و توزیع‌های مبتنی بر RPM
-sudo dnf install ./dist/nemesis-scanner-cli-4.1.1-1.x86_64.rpm
+sudo dnf install ./dist/nemesis-scanner-cli-4.2.0-1.x86_64.rpm
 
 # Arch Linux
-sudo pacman -U ./dist/nemesis-scanner-cli-4.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./dist/nemesis-scanner-cli-4.2.0-1-x86_64.pkg.tar.zst
 
 # AppImage؛ ابتدا Nmap را نصب کنید
-chmod +x dist/NemesisScanner-CLI-4.1.1-x86_64.AppImage
-./dist/NemesisScanner-CLI-4.1.1-x86_64.AppImage
+chmod +x dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage
+./dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage
 ```
 
 پس از نصب بستهٔ سیستم، CLI را با فرمان `nemesis-scanner-cli` اجرا کنید. این فرمان با اجراکنندهٔ
@@ -177,9 +177,9 @@ usage: cli.py [targets ...] [options]
   --no-deep-inspect          غیرفعال‌کردن بررسی عمیق
   --skip-ping                به Nmap اجازهٔ host discovery می‌دهد؛ پیش‌فرض -Pn است
   --ipv6                     فعال‌کردن IPv6
-  --email ADDRESS            گزینهٔ اعلان که فعلاً در runner اعمال نمی‌شود
-  --slack URL                گزینهٔ اعلان که فعلاً در runner اعمال نمی‌شود
-  --config FILE              پذیرفته می‌شود، اما بارگذاری config پیاده‌سازی نشده
+   --email ADDRESS            ارسال گزارش با ایمیل (نیازمند بلوک smtp در --config)
+   --slack URL                ارسال گزارش به Slack webhook
+   --config FILE              فایل JSON؛ گزینه‌هایی را که صریحاً پاس نشده‌اند پر می‌کند
   --interactive              بازکردن منوی تعاملی
 ```
 
@@ -199,7 +199,7 @@ python cli.py 192.0.2.10 -m common --vuln-check -o reports/example --format all
 python cli.py --interactive
 ```
 
-`--config`، `--email` و `--slack` در parser پذیرفته می‌شوند اما runner فعلی آن‌ها را اعمال نمی‌کند. `--format all` با `-o` هر سه قالب را می‌سازد؛ ذخیرهٔ خودکار یک قالب انتخابی را می‌نویسد.
+`--config` یک فایل JSON را بار می‌کند که کلیدهایش هر گزینه‌ای را که در خط فرمان پاس نشده پر می‌کنند (مثلاً `{"threads": 4, "mode": "full"}`)؛ پرچم‌های صریح همیشه اولویت دارند. برای `--email` یک شیء `"smtp"` با کلیدهای `server`، `port`، `user`، `password` و `from` به آن فایل اضافه کنید. آرگومان‌های ناشناخته به‌جای نادیده‌گرفتن، باعث خطا می‌شوند. `--format all` با `-o` هر سه قالب را می‌سازد؛ ذخیرهٔ خودکار یک قالب انتخابی را می‌نویسد.
 
 ## منبع CVE، دادهٔ محلی و cache
 

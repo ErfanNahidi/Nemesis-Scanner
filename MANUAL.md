@@ -1,4 +1,4 @@
-# Nemesis Scanner v4.1.1 — Full Manual
+# Nemesis Scanner v4.2.0 — Full Manual
 
 [English README](README.md) · [راهنمای فارسی](README_FA.md)
 
@@ -198,9 +198,9 @@ Options:
   --no-deep-inspect        disable deep service checks
   --skip-ping              allow Nmap host discovery instead of default -Pn
   --ipv6                   IPv6 scan mode
-  --email ADDRESS          parsed; not currently sent by scan runner
-  --slack URL              parsed; not currently sent by scan runner
-  --config FILE            parsed; configuration loading is not implemented
+  --email ADDRESS          send the report by email (requires smtp block in --config)
+  --slack URL              send the report to a Slack webhook
+  --config FILE            JSON config file; fills options not passed explicitly
   --interactive            force the interactive menu
 ```
 
@@ -267,7 +267,7 @@ Severity and CVSS availability depend on the source record. Local signature seve
 - `colorama`: colored console reports.
 - `jinja2` (optional): HTML report generation.
 
-`PyYAML` and `tqdm` are not currently required by the code. The `--config` option is accepted by the argument parser but config-file loading is not implemented.
+`PyYAML` and `tqdm` are not currently required by the code. The `--config` option loads a JSON file whose keys fill any option not passed on the command line (for example `{"threads": 4, "mode": "full"}`); explicit flags always win. To use `--email`, add an `"smtp"` object with `server`, `port`, `user`, `password`, and `from` keys to that file. Unknown arguments make the CLI exit with an error instead of being ignored.
 
 ## 14. Troubleshooting
 

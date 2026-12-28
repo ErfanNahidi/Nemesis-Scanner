@@ -1,3 +1,10 @@
+# =============================================================================
+#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
+#  Personal project of Erfan Nahidi. All rights reserved.
+#  Do not remove this notice. Redistribution without written permission
+#  from the author is prohibited. See LICENSE for terms.
+# =============================================================================
 """Writable per-user data locations for Nemesis Scanner."""
 
 import os

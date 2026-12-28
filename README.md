@@ -1,4 +1,4 @@
-# Nemesis Scanner v4.1.1
+# Nemesis Scanner v4.2.0
 
 [فارسی](README_FA.md) · [Full Manual](MANUAL.md)
 
@@ -8,7 +8,7 @@ Nemesis Scanner is a Python command-line interface around Nmap. It can scan expl
 
 > Use only on systems and networks that you own or are explicitly authorized to assess. Scanning can disrupt services and may require elevated privileges.
 
-## What’s in v4.1
+## What’s in v4.2
 
 - Compact, red Nemesis-branded interactive menus with a persistent ASCII logo.
 - Network scan presets: Quick, Full, Turbo, Stealth, IPv6, and Custom.
@@ -17,6 +17,11 @@ Nemesis Scanner is a Python command-line interface around Nmap. It can scan expl
 - Deep saved-report review refreshes CVEs online for at most six services; it does not start a new scan.
 - JSON, CSV, and HTML reports, plus optional automatic report saving.
 - Local signatures in `core/static_vulns.json` and a persistent per-user NVD response cache.
+- **Exact CPE-based CVE matching** — discovered products map to CPE entries and NVD results are post-filtered by affected version ranges, eliminating keyword-search false positives.
+- **EPSS and CISA KEV enrichment** — each CVE shows its exploitation likelihood (EPSS) and Known-Exploited-Vulnerability status for real-world prioritization.
+- **Deep web hardening checks** — missing security headers, cookie HttpOnly/Secure flags, dangerous HTTP methods (PUT/DELETE/TRACE), 20+ well-known sensitive paths (`/.git/config`, `/.env`, `/phpinfo.php`, `/actuator`, Tomcat manager, …), and weak TLS protocol/cipher detection.
+- **Real SNMP probing** — BER-encoded GetRequest packets verify whether default community strings (`public`, `private`, …) are accepted; no external dependency required.
+- **Reports with CWE, CVSS vectors, EPSS percentiles, and KEV badges** in console, CSV, and HTML output.
 
 ## Requirements
 
@@ -40,17 +45,17 @@ Nmap separately before using the AppImage.
 
 ```bash
 # Debian / Ubuntu
-sudo apt install ./dist/nemesis-scanner-cli_4.1.1_amd64.deb
+sudo apt install ./dist/nemesis-scanner-cli_4.2.0_amd64.deb
 
 # Fedora / RPM-based distributions
-sudo dnf install ./dist/nemesis-scanner-cli-4.1.1-1.x86_64.rpm
+sudo dnf install ./dist/nemesis-scanner-cli-4.2.0-1.x86_64.rpm
 
 # Arch Linux
-sudo pacman -U ./dist/nemesis-scanner-cli-4.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./dist/nemesis-scanner-cli-4.2.0-1-x86_64.pkg.tar.zst
 
 # AppImage: after installing Nmap, make it executable and launch it in a terminal
-chmod +x dist/NemesisScanner-CLI-4.1.1-x86_64.AppImage
-./dist/NemesisScanner-CLI-4.1.1-x86_64.AppImage
+chmod +x dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage
+./dist/NemesisScanner-CLI-4.2.0-x86_64.AppImage
 ```
 
 After installing a system package, launch the CLI with `nemesis-scanner-cli`. This command is
@@ -186,7 +191,7 @@ options:
   --ipv6                     enable IPv6 mode
   --email ADDRESS            parsed notification option
   --slack URL                parsed notification option
-  --config FILE              accepted for compatibility; config loading is not implemented
+  --config FILE              JSON config file; fills options not passed explicitly
   --interactive              open the interactive menu
 ```
 
@@ -206,7 +211,7 @@ python cli.py 192.0.2.10 -m common --vuln-check -o reports/example --format all
 python cli.py --interactive
 ```
 
-`--config`, `--email`, and `--slack` are parsed but are not currently applied by the scan runner. `--format all` applies to explicit `-o` output. Auto-save writes one selected format; the interactive menu asks which one.
+`--config` loads a JSON file whose keys fill any option you did not pass on the command line (for example `{"threads": 4, "mode": "full"}`); explicit flags always win, and an `[smtp]`-style `"smtp"` object supplies the server/port/user/password/from settings needed by `--email`. `--email` and `--slack` send the report after a scan; email additionally requires that `smtp` block in the config file. `--format all` applies to explicit `-o` output. Auto-save writes one selected format; the interactive menu asks which one. Unknown arguments make the CLI exit with an error instead of being ignored.
 
 ## CVE sources, local data, and cache
 

@@ -1,32 +1,49 @@
-# Nemesis Scanner License
+Nemesis Scanner - Copyright (c) 2026 Erfan Nahidi. All rights reserved.
 
-Copyright (c) 2026 Erfan Nahidi
+AUTHOR AND OWNERSHIP
+====================
+Nemesis Scanner (the "Software") is the personal project of Erfan Nahidi
+("the Author"). The Author retains all right, title, and interest in and to
+the Software, including all source code, documentation, artwork, logos, and
+built packages, worldwide.
 
-All rights reserved.
+PERMITTED USE
+=============
+1. You may install and run the Software for personal, educational, internal
+   business, or authorized security-assessment use, on systems you own or
+   have explicit written permission to test.
+2. You may modify the Software for your own personal use.
 
-## Usage Terms
+PROHIBITED
+==========
+1. Redistributing the Software, in original or modified form, without prior
+   written permission from the Author - including uploading it to another
+   repository, marketplace, package index, or selling it.
+2. Removing or altering the authorship headers, copyright notices, or
+   watermarks embedded in the source files or generated reports.
+3. Claiming authorship of the Software or presenting it as your own work.
+4. Using the Software against systems without authorization, or for any
+   unlawful purpose. The Author is not liable for misuse.
 
-Nemesis Scanner is provided for authorized security testing, educational purposes, and defensive security research only.
+AUTHORIZED SECURITY TESTING ONLY
+================================
+The Software performs read-only network probes (port scanning, DNS/WHOIS
+lookup, HTTP header analysis). Only run it against infrastructure you own or
+have documented permission to assess. You are solely responsible for
+compliance with all applicable laws and the rules of any network you touch.
 
-You may:
-- Use this software for legitimate security assessments with explicit permission from the system owner.
-- Modify the source code for personal, educational, or research purposes.
-- Contribute improvements through the official project repository.
+NO WARRANTY
+===========
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR
+OTHER LIABILITY ARISING FROM ITS USE.
 
-You may not:
-- Use this software for unauthorized scanning, exploitation, attacks, or any illegal activity.
-- Use this software for commercial purposes without explicit written permission from the author.
-- Redistribute, sell, sublicense, or publish modified versions of this software without authorization.
-- Remove copyright notices or attribution from the software.
+REPORTING STOLEN COPIES
+=======================
+If you find Nemesis Scanner redistributed without the Author's permission,
+please open an issue at:
+https://github.com/ErfanNahidi/Nemesis-Scanner
 
-## Disclaimer
-
-This software is provided "as is", without warranty of any kind.
-
-The author is not responsible for any damage, misuse, data loss, legal consequences, or unauthorized activities performed using this software.
-
-Users are solely responsible for ensuring that their usage complies with all applicable laws and regulations.
-
-By using this software, you acknowledge that you have read and agreed to these terms.
-
-For commercial licensing or permission requests, contact the author.
+Contact the Author through the GitHub repository above for licensing
+questions or redistribution permission.
+Erfan Nahidi
