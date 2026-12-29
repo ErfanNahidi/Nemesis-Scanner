@@ -108,6 +108,39 @@ class CPEValidationTests(unittest.TestCase):
         self.assertEqual(parsed["product"], "dnsmasq")
 
 
+class UnparseableBoundsTests(unittest.TestCase):
+    def _finding(self, **bounds):
+        return {
+            "cve": "CVE-2024-0001",
+            "description": "test product",
+            "cvss_score": 7.5,
+            "severity": "HIGH",
+            "_cpe_references": [{
+                "cpe": build_cpe_23("vendor", "product", "*"),
+                "vulnerable": True,
+                **bounds,
+            }],
+        }
+
+    def test_unparseable_upper_bound_is_undecidable(self):
+        finding = self._finding(versionEndExcluding="not-a-version")
+        affected, reason = version_affected(finding, "1.0", "vendor", "product")
+        self.assertIsNone(affected)
+        self.assertIn("incomplete", reason.lower())
+        self.assertEqual(findings_for_version([finding], "1.0", "vendor", "product"), [])
+
+    def test_wildcard_only_bound_is_undecidable(self):
+        finding = self._finding(versionEndExcluding="*")
+        self.assertIsNone(version_affected(finding, "1.0", "vendor", "product")[0])
+
+    def test_valid_bound_still_decides(self):
+        finding = self._finding(
+            versionStartIncluding="1.0", versionEndExcluding="2.0"
+        )
+        self.assertTrue(version_affected(finding, "1.5", "vendor", "product")[0])
+        self.assertFalse(version_affected(finding, "2.5", "vendor", "product")[0])
+
+
 class CaseADnsmasqVersionRegressionTests(unittest.TestCase):
     def setUp(self):
         self.cve = "CVE-2021-45951"

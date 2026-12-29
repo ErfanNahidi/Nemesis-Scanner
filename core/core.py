@@ -1321,13 +1321,14 @@ class NemesisScanner:
         # Ensure every finding carries classification/provenance/evidence.
         vendor, cpe_product = normalize_product(service["name"], service.get("product", ""))
         version = service.get("version", "")
-        for finding in findings:
+        for index, finding in enumerate(findings):
             if not finding.get("classification"):
                 authoritative = finding.get("data_source") in ("nvd_cpe", "local_database")
-                classify_finding(
+                finding = classify_finding(
                     finding, version, vendor, cpe_product,
                     cve_verified=authoritative,
                 )
+                findings[index] = finding
             finding.setdefault("finding_kind", "vulnerability" if finding.get("cve") else "configuration")
             finding.setdefault("is_vulnerability", bool(finding.get("cve")) and finding.get("finding_kind") == "vulnerability")
             if finding.get("finding_kind") != "vulnerability":
@@ -1423,8 +1424,7 @@ class NemesisScanner:
         if self.vuln_check and self.vuln_source == "online" and any(f.get("cve") for f in unique):
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(None, enrich_with_epss_kev, unique)
-        for finding in unique:
-            prioritize_finding(finding, exposure="unknown")
+        unique = [prioritize_finding(finding, exposure="unknown") for finding in unique]
         return vuln_map, unique, self._build_summary(unique)
 
     def module_classification(self, services: List[Dict]) -> Dict[str, List[str]]:
