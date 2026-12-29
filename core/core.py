@@ -471,7 +471,13 @@ def _http_request(
     for line in lines[1:]:
         if ":" in line:
             key, value = line.split(":", 1)
-            headers.setdefault(key.strip().lower(), value.strip())
+            key = key.strip().lower()
+            value = value.strip()
+            if key == "set-cookie" and key in headers:
+                # Preserve every Set-Cookie header; clients can issue multiple.
+                headers[key] = f"{headers[key]}\n{value}"
+            else:
+                headers[key] = value
     return headers, status_line, body
 
 
@@ -520,7 +526,7 @@ def check_http_dangerous_methods(host: str, port: int, use_ssl: bool = False, ti
         return issues
     options_allow = options_headers.get("allow", "")
     for method in ("PUT", "DELETE", "TRACE"):
-        if method in options_allow.upper().split(", "):
+        if method in {item.strip().upper() for item in options_allow.split(",")}:
             issues.append(f"HTTP method {method} enabled (OPTIONS probe)")
     return issues
 

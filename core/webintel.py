@@ -664,7 +664,7 @@ def check_zone_transfer(domain: str, nameservers: Optional[List[str]] = None, ti
                 # A refused/failed AXFR is a small error message, not a zone.
                 flags = struct.unpack(">H", data[2:4])[0]
                 answers = struct.unpack(">H", data[6:8])[0]
-                if flags & 0xF == 0 and (answers > 0 or len(data) > 512):
+                if flags & 0xF == 0 and answers > 0:
                     result["vulnerable"].append(hostname)
                     result["records"][hostname] = f"zone transfer responded with {answers} record(s)"
         except (socket.timeout, OSError):
