@@ -4,6 +4,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild assets for
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ jobs:
       - name: Check out the released source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -46,15 +51,14 @@ jobs:
             --hidden-import nmap \
             --add-data "core/static_vulns.json:core" \
             cli.py
-      - name: Verify the binary on an emulated pre-AVX2 CPU
+      - name: Verify the binaries on an emulated pre-AVX2 CPU
         run: |
           set -euo pipefail
-          # A onedir build runs the exact same bundled code without the onefile
-          # re-exec, so qemu-user can emulate every instruction the binary
-          # executes. Westmere (2010) predates AVX/AVX2/FMA/BMI, i.e. it is
-          # older than Ivy Bridge; if the binary runs here it runs on gen-3
-          # and older CPUs. A SIGILL fails this step, so incompatible builds
-          # are never attached to the release.
+          # Build an onedir copy so qemu-user emulates every instruction the
+          # bundled code executes (no onefile re-exec). Westmere (2010)
+          # predates AVX/AVX2/FMA/BMI, i.e. it is older than Ivy Bridge; if
+          # the binaries run here they run on gen-3 and older CPUs. A SIGILL
+          # fails this step, so incompatible builds are never attached.
           python -m PyInstaller --noconfirm --clean --onedir --name nemesis-scanner-verify \
             --collect-submodules nmap \
             --hidden-import nmap \
@@ -68,8 +72,11 @@ jobs:
           {"target":"127.0.0.1","os":"","timestamp":"","services":[],"modules":{},"vulnerabilities":{},"raw_services":[]}
           JSON
           cp /tmp/old.json /tmp/new.json
-          echo "Verifying under qemu-x86_64 -cpu $CPU"
-          qemu-x86_64-static -cpu "$CPU" dist/nemesis-scanner-verify/nemesis-scanner \
+          echo "Verifying onedir build under qemu-x86_64 -cpu $CPU"
+          qemu-x86_64-static -cpu "$CPU" dist/nemesis-scanner-verify/nemesis-scanner-verify \
+            --diff /tmp/old.json /tmp/new.json
+          echo "Verifying standalone onefile under qemu-x86_64 -cpu $CPU"
+          qemu-x86_64-static -cpu "$CPU" dist/nemesis-scanner \
             --diff /tmp/old.json /tmp/new.json
       - name: Build Linux packages
         env:
@@ -86,7 +93,7 @@ jobs:
       - name: Attach packages to the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
           files: |
             dist/*.AppImage
             dist/*.deb
