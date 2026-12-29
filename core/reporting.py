@@ -13,6 +13,7 @@ import smtplib
 import ssl
 import tempfile
 from email.message import EmailMessage
+from typing import List
 
 from .core import AUTHOR, VERSION
 from .vulnerability.matching import (
