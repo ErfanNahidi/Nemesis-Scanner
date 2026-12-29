@@ -56,8 +56,8 @@ jobs:
           set -euo pipefail
           # Build an onedir copy so qemu-user emulates every instruction the
           # bundled code executes (no onefile re-exec). Westmere (2010)
-          # predates AVX/AVX2/FMA/BMI, i.e. it is older than Ivy Bridge; if
-          # the binaries run here they run on gen-3 and older CPUs. A SIGILL
+          # predates AVX/AVX2/FMA/BMI, so it is older than the required
+          # baseline; if the binaries run here they run on older CPUs. A SIGILL
           # fails this step, so incompatible builds are never attached.
           python -m PyInstaller --noconfirm --clean --onedir --name nemesis-scanner-verify \
             --collect-submodules nmap \
