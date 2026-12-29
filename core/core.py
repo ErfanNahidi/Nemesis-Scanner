@@ -836,6 +836,14 @@ class NemesisScanner:
         else:
             raise ValueError(f"Unknown scan mode: {self.scan_mode}")
 
+    @staticmethod
+    def _strip_udp_ports(port_spec: str) -> str:
+        """Drop ``U:`` entries so nmap scans only the TCP entries."""
+        return ",".join(
+            part for part in port_spec.split(",")
+            if part and not part.upper().startswith("U:")
+        )
+
     def _nmap_arguments(self) -> str:
         port_spec = self._build_port_spec()
         privileged = _is_root()
@@ -848,6 +856,19 @@ class NemesisScanner:
             args.append("-Pn")   # treat all hosts as online (recommended for single target)
         # ---------- Port specification ----------
         if port_spec:
+            if privileged and "U:" in port_spec:
+                # Nmap only scans the U: entries with -sU; without it warns
+                # and skips that scan type entirely.
+                args.append("-sU")
+            elif not privileged:
+                # Unprivileged UDP scans need raw sockets. Drop the U: entries
+                # so nmap scans the TCP ports instead of scanning nothing.
+                port_spec = self._strip_udp_ports(port_spec)
+                notes = getattr(self, "_scan_notes", None)
+                if notes is not None and "U:" in self._build_port_spec():
+                    notes.append(
+                        "UDP ports were not scanned: nmap UDP scans require root."
+                    )
             args.append(f"-p {port_spec}")
 
         # ---------- Turbo mode: insane speed ----------

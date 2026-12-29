@@ -41,6 +41,27 @@ def _classified_finding():
     }
 
 
+class TestNmapUdpHandling(unittest.TestCase):
+    def _scanner(self):
+        return NemesisScanner(target="127.0.0.1", scan_mode="quick", vuln_check=True)
+
+    def test_non_root_skips_udp_but_keeps_tcp(self):
+        scanner = self._scanner()
+        with mock.patch("core.core._is_root", return_value=False):
+            arguments = scanner._nmap_arguments()
+        self.assertNotIn("-sU", arguments)
+        self.assertNotIn("U:", arguments)
+        self.assertIn("-p T:", arguments)
+        self.assertTrue(any("UDP" in note for note in scanner._scan_notes))
+
+    def test_root_scans_udp(self):
+        scanner = self._scanner()
+        with mock.patch("core.core._is_root", return_value=True):
+            arguments = scanner._nmap_arguments()
+        self.assertIn("-sU", arguments)
+        self.assertIn("U:", arguments)
+
+
 class TestCorrelateClassification(unittest.TestCase):
     def test_correlate_cves_assigns_classified_copy(self):
         scanner = object.__new__(NemesisScanner)
