@@ -10,12 +10,20 @@ permissions:
 
 jobs:
   build-linux:
-    runs-on: ubuntu-latest
+    # ubuntu-22.04 keeps the glibc baseline low (2.35) so the artifacts run on
+    # older distributions too, and its toolchain targets generic x86-64.
+    runs-on: ubuntu-22.04
+    env:
+      # Force a generic x86-64 baseline (no AVX2/FMA/BMI) for anything that is
+      # compiled during the build. PyInstaller itself is installed from a
+      # prebuilt wheel so its bootloader is never compiled with runner flags.
+      CFLAGS: "-march=x86-64 -mtune=generic -O2"
+      CXXFLAGS: "-march=x86-64 -mtune=generic -O2"
     steps:
       - name: Check out the released source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.tag_name || github.ref }}
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -23,18 +31,56 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y nmap dpkg-dev rpm pandoc libfuse2
+          sudo apt-get install -y nmap dpkg-dev rpm libfuse2 zstd qemu-user-static
           python -m pip install --upgrade pip
-          pip install pyinstaller python-nmap colorama requests jinja2
+          pip install --only-binary=pyinstaller "pyinstaller>=6.6,<7" python-nmap colorama requests jinja2
       - name: Install appimagetool
         run: |
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
           chmod +x /tmp/appimagetool
           echo "APPIMAGETOOL=/tmp/appimagetool" >> "$GITHUB_ENV"
+      - name: Build the baseline x86-64 binary
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --name nemesis-scanner \
+            --collect-submodules nmap \
+            --hidden-import nmap \
+            --add-data "core/static_vulns.json:core" \
+            cli.py
+      - name: Verify the binary on an emulated pre-AVX2 CPU
+        run: |
+          set -euo pipefail
+          # A onedir build runs the exact same bundled code without the onefile
+          # re-exec, so qemu-user can emulate every instruction the binary
+          # executes. Westmere (2010) predates AVX/AVX2/FMA/BMI, i.e. it is
+          # older than Ivy Bridge; if the binary runs here it runs on gen-3
+          # and older CPUs. A SIGILL fails this step, so incompatible builds
+          # are never attached to the release.
+          python -m PyInstaller --noconfirm --clean --onedir --name nemesis-scanner-verify \
+            --collect-submodules nmap \
+            --hidden-import nmap \
+            --add-data "core/static_vulns.json:core" \
+            cli.py
+          CPU="Nehalem"
+          if qemu-x86_64-static -cpu help 2>&1 | grep -qw Westmere; then
+            CPU="Westmere"
+          fi
+          cat > /tmp/old.json <<'JSON'
+          {"target":"127.0.0.1","os":"","timestamp":"","services":[],"modules":{},"vulnerabilities":{},"raw_services":[]}
+          JSON
+          cp /tmp/old.json /tmp/new.json
+          echo "Verifying under qemu-x86_64 -cpu $CPU"
+          qemu-x86_64-static -cpu "$CPU" dist/nemesis-scanner-verify/nemesis-scanner \
+            --diff /tmp/old.json /tmp/new.json
       - name: Build Linux packages
+        env:
+          SKIP_PYINSTALLER: "1"
         run: |
           chmod +x build-linux.sh
           ./build-linux.sh
+      - name: Add the standalone binary asset
+        run: |
+          VERSION="$(python -c 'from core.core import VERSION; print(VERSION)')"
+          cp dist/nemesis-scanner "dist/NemesisScanner-CLI-${VERSION}-x86_64"
       - name: List built artifacts
         run: ls -la dist/ || true
       - name: Attach packages to the release
@@ -46,4 +92,5 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.pkg.tar.zst
+            dist/NemesisScanner-CLI-*-x86_64
           fail_on_unmatched_files: true
