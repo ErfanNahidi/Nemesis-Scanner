@@ -108,8 +108,3 @@
 
 ---
 
-## ۱۴. تگ نسخه
-
-**EN:** Version 4.2.1 is committed and tagged locally as `v4.2.1`. **Nothing is pushed to GitHub** — publishing happens only when you decide.
-
-**FA:** نسخه‌ی ۴.۲.۱ commit شده و به‌صورت local با تگ `v4.2.1` علامت خورده. **هیچ چیزی به GitHub push نشده** — انتشار فقط وقتیه که خودت تصمیم بگیری.
