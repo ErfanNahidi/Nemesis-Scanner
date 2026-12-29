@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -28,6 +28,7 @@ import concurrent.futures
 import ipaddress
 import json
 import logging
+import os
 import re
 import socket
 import ssl
@@ -35,6 +36,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote, urlparse
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
@@ -76,81 +78,111 @@ def _build_dns_query(domain: str, record_type: str, transaction_id: int) -> byte
 
 
 def _parse_dns_name(packet: bytes, offset: int) -> Tuple[str, int]:
-    """Parse a (possibly compressed) DNS name; returns (name, next_offset)."""
+    """Parse a (possibly compressed) DNS name; returns (name, next_offset).
+
+    Malformed or truncated packets return an empty name and the packet length
+    instead of raising IndexError.
+    """
     labels = []
     jumped = False
     original_offset = offset
     guard = 0
     while guard < 64:
         guard += 1
+        if offset >= len(packet):
+            return "", len(packet)
         length = packet[offset]
         if length == 0:
             offset += 1
             break
         if length & 0xC0 == 0xC0:  # compression pointer
-            pointer = struct.unpack(">H", packet[offset : offset + 2])[0] & 0x3FFF
+            if offset + 2 > len(packet):
+                return "", len(packet)
+            pointer = struct.unpack(">H", packet[offset:offset + 2])[0] & 0x3FFF
+            if pointer >= len(packet):
+                return "", len(packet)
             if not jumped:
                 original_offset = offset + 2
             offset = pointer
             jumped = True
             continue
-        labels.append(packet[offset + 1 : offset + 1 + length].decode(errors="ignore"))
+        if length > 63 or offset + 1 + length > len(packet):
+            return "", len(packet)
+        labels.append(packet[offset + 1:offset + 1 + length].decode(errors="ignore"))
         offset += 1 + length
     return ".".join(labels), (original_offset if jumped else offset)
 
 
 def parse_dns_response(packet: bytes) -> List[Dict[str, str]]:
-    """Parse a DNS response into a list of records with name/type/data."""
+    """Parse a DNS response into a list of records with name/type/data.
+
+    Untrusted network data is bounds-checked at every step; a malformed or
+    truncated response yields an empty list rather than an exception.
+    """
     if len(packet) < 12:
         return []
-    _, flags, questions, answers, _, _ = struct.unpack(">HHHHHH", packet[:12])
-    if flags & 0xF != 0:  # rcode != NOERROR
-        return []
-    offset = 12
-    for _ in range(questions):
-        _, offset = _parse_dns_name(packet, offset)
-        offset += 4
-    records = []
-    for _ in range(answers):
-        name, offset = _parse_dns_name(packet, offset)
-        record_type, _, ttl, data_length = struct.unpack(
-            ">HHIH", packet[offset : offset + 10]
-        )
-        offset += 10
-        data_start = offset
-        type_name = TYPE_NAMES.get(record_type, str(record_type))
-        data = ""
-        if record_type == DNS_TYPES["A"] and data_length == 4:
-            data = socket.inet_ntoa(packet[offset : offset + 4])
-        elif record_type == DNS_TYPES["AAAA"] and data_length == 16:
-            data = socket.inet_ntop(socket.AF_INET6, packet[offset : offset + 16])
-        elif record_type in (DNS_TYPES["NS"], DNS_TYPES["CNAME"], DNS_TYPES["PTR"]):
-            data, _ = _parse_dns_name(packet, offset)
-        elif record_type == DNS_TYPES["MX"]:
-            preference = struct.unpack(">H", packet[offset : offset + 2])[0]
-            exchange, _ = _parse_dns_name(packet, offset + 2)
-            data = f"{preference} {exchange}"
-        elif record_type == DNS_TYPES["SOA"]:
-            primary, next_offset = _parse_dns_name(packet, offset)
-            admin, next_offset = _parse_dns_name(packet, next_offset)
-            serial, refresh, retry, expire, minimum = struct.unpack(
-                ">IIIII", packet[next_offset : next_offset + 20]
+    try:
+        _, flags, questions, answers, _, _ = struct.unpack(">HHHHHH", packet[:12])
+        if flags & 0xF != 0:  # rcode != NOERROR
+            return []
+        offset = 12
+        for _ in range(min(int(questions), 100)):
+            _, offset = _parse_dns_name(packet, offset)
+            offset += 4
+            if offset > len(packet):
+                return []
+        records = []
+        for _ in range(min(int(answers), 1000)):
+            if offset + 10 > len(packet):
+                break
+            name, offset = _parse_dns_name(packet, offset)
+            if offset + 10 > len(packet):
+                break
+            record_type, _, ttl, data_length = struct.unpack(
+                ">HHIH", packet[offset:offset + 10]
             )
-            data = f"{primary} {admin} {serial}"
-        elif record_type == DNS_TYPES["TXT"]:
-            parts = []
-            cursor = offset
-            end = offset + data_length
-            while cursor < end:
-                chunk_len = packet[cursor]
-                parts.append(packet[cursor + 1 : cursor + 1 + chunk_len].decode(errors="ignore"))
-                cursor += 1 + chunk_len
-            data = "".join(parts)
-        else:
-            data = packet[offset : offset + data_length].hex()
-        offset = data_start + data_length
-        records.append({"name": name, "type": type_name, "ttl": str(ttl), "data": data})
-    return records
+            offset += 10
+            data_start = offset
+            if data_start + data_length > len(packet):
+                break
+            type_name = TYPE_NAMES.get(record_type, str(record_type))
+            data = ""
+            if record_type == DNS_TYPES["A"] and data_length == 4:
+                data = socket.inet_ntoa(packet[offset:offset + 4])
+            elif record_type == DNS_TYPES["AAAA"] and data_length == 16:
+                data = socket.inet_ntop(socket.AF_INET6, packet[offset:offset + 16])
+            elif record_type in (DNS_TYPES["NS"], DNS_TYPES["CNAME"], DNS_TYPES["PTR"]):
+                data, _ = _parse_dns_name(packet, offset)
+            elif record_type == DNS_TYPES["MX"] and data_length >= 3:
+                preference = struct.unpack(">H", packet[offset:offset + 2])[0]
+                exchange, _ = _parse_dns_name(packet, offset + 2)
+                data = f"{preference} {exchange}"
+            elif record_type == DNS_TYPES["SOA"] and data_length >= 22:
+                primary, next_offset = _parse_dns_name(packet, offset)
+                admin, next_offset = _parse_dns_name(packet, next_offset)
+                if next_offset + 20 <= len(packet):
+                    serial, refresh, retry, expire, minimum = struct.unpack(
+                        ">IIIII", packet[next_offset:next_offset + 20]
+                    )
+                    data = f"{primary} {admin} {serial}"
+            elif record_type == DNS_TYPES["TXT"]:
+                parts = []
+                cursor = offset
+                end = offset + data_length
+                while cursor < end and cursor < len(packet):
+                    chunk_len = packet[cursor]
+                    if cursor + 1 + chunk_len > len(packet):
+                        break
+                    parts.append(packet[cursor + 1:cursor + 1 + chunk_len].decode(errors="ignore"))
+                    cursor += 1 + chunk_len
+                data = "".join(parts)
+            else:
+                data = packet[offset:offset + data_length].hex()
+            offset = data_start + data_length
+            records.append({"name": name, "type": type_name, "ttl": str(ttl), "data": data})
+        return records
+    except (struct.error, IndexError, ValueError):
+        return []
 
 
 def query_dns(
@@ -176,60 +208,37 @@ def query_dns(
 
 
 def dns_enumerate(domain: str, record_types: Optional[List[str]] = None) -> Dict[str, List[str]]:
-    """Collect the common record types for a domain."""
+    """Collect the common record types for a domain.
+
+    Record types are queried concurrently with a small bounded pool; the
+    returned mapping preserves the requested record-type order.
+    """
+    types = record_types or ["A", "AAAA", "MX", "TXT", "NS", "SOA", "CAA"]
     results: Dict[str, List[str]] = {}
-    for record_type in record_types or ["A", "AAAA", "MX", "TXT", "NS", "SOA", "CAA"]:
-        records = query_dns(domain, record_type)
-        values = []
-        for record in records:
-            value = record.get("data", "")
-            if value and value not in values:
-                values.append(value)
-        if values:
-            results[record_type] = values
+
+    def _query(record_type: str) -> Tuple[str, List[Dict[str, str]]]:
+        return record_type, query_dns(domain, record_type)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(7, len(types))) as pool:
+        for record_type, records in pool.map(_query, types):
+            values = []
+            for record in records:
+                value = record.get("data", "")
+                if value and value not in values:
+                    values.append(value)
+            if values:
+                results[record_type] = values
     return results
-
-
-# ---------------------------------------------------------------------------
-# WHOIS over raw TCP port 43 — no external dependency
-# ---------------------------------------------------------------------------
-WHOIS_SERVERS = {
-    "": "whois.iana.org",
-    "com": "whois.verisign-grs.com",
-    "net": "whois.verisign-grs.com",
-    "org": "whois.publicinterestregistry.net",
-    "io": "whois.nic.io",
-    "dev": "whois.nic.google",
-    "app": "whois.nic.google",
-    "ai": "whois.nic.ai",
-    "co": "whois.nic.co",
-    "me": "whois.nic.me",
-    "info": "whois.nic.info",
-    "biz": "whois.nic.biz",
-    "us": "whois.nic.us",
-    "uk": "whois.nic.uk",
-    "de": "whois.denic.de",
-    "fr": "whois.nic.fr",
-    "eu": "whois.eu",
-    "nl": "whois.domain-registry.nl",
-    "ru": "whois.tcinet.ru",
-    "ir": "whois.nic.ir",
-    "ca": "whois.ca.fury.ca",
-    "au": "whois.auda.org.au",
-    "jp": "whois.jprs.jp",
-    "br": "whois.nic.br",
-    "in": "whois.registry.in",
-    "xyz": "whois.nic.xyz",
-    "online": "whois.nic.online",
-    "site": "whois.nic.site",
-    "tech": "whois.nic.tech",
-    "cloud": "whois.nic.cloud",
-}
 
 
 def whois_query(query: str, server: Optional[str] = None, timeout: float = 8.0) -> Optional[str]:
     """Run a WHOIS query over TCP port 43 and return the raw response."""
     target_server = server or WHOIS_SERVERS[""]
+    # A WHOIS query is one line; strip CR/LF so user-controlled values cannot
+    # inject additional protocol commands.
+    query = " ".join(str(query or "").split())
+    if not query:
+        return None
     try:
         with socket.create_connection((target_server, 43), timeout=timeout) as sock:
             sock.settimeout(timeout)
@@ -315,19 +324,113 @@ def whois_lookup(domain: str, timeout: float = 8.0) -> Dict[str, str]:
 # ---------------------------------------------------------------------------
 # HTTP helpers (urllib, no external dependency)
 # ---------------------------------------------------------------------------
+def _is_private_address(host: str) -> bool:
+    """True for loopback/private/link-local addresses (SSRF guard)."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local or address.is_reserved
+
+
+class _RestrictedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow only http(s) redirects, with a small hop limit.
+
+    A redirect may not escalate from a public host to a private, loopback or
+    link-local address (cloud metadata endpoints, internal services).
+    """
+
+    max_redirects = 5
+
+    def __init__(self, initial_host: str = ""):
+        super().__init__()
+        self.initial_host = (initial_host or "").strip().lower()
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if parsed.scheme not in ("http", "https"):
+            return None
+        redirects = getattr(req, "nemesis_redirects", 0)
+        if redirects >= self.max_redirects:
+            return None
+        new_host = (parsed.hostname or "").strip().lower()
+        if _is_private_address(new_host) and not _is_private_address(self.initial_host):
+            return None
+        if parsed.username or parsed.password:
+            return None
+        req.nemesis_redirects = redirects + 1
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _validate_hostname(host: str) -> bool:
+    """Validate a hostname/IP without allowing URL meta-characters."""
+    if not host or len(host) > 253:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    if any(ch in host for ch in "/?#@\\ \t\r\n:"):
+        return False
+    labels = host.split(".")
+    if not labels or any(not label for label in labels):
+        return False
+    for label in labels:
+        if len(label) > 63 or label.startswith("-") or label.endswith("-"):
+            return False
+        if not re.match(r"^[A-Za-z0-9_.-]+$", label):
+            return False
+    return True
+
+
+def _validate_http_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if parsed.username or parsed.password:
+        return False
+    return _validate_hostname(parsed.hostname or "")
+
+
+def _tls_context(verify_tls: bool) -> ssl.SSLContext:
+    if verify_tls:
+        return ssl.create_default_context()
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 def http_get(
     url: str,
     timeout: float = 10.0,
     max_bytes: int = 262144,
     method: str = "GET",
+    verify_tls: bool = True,
 ) -> Tuple[Optional[int], Dict[str, str], bytes]:
-    """Fetch a URL; returns (status, headers, body). Never raises on HTTP errors."""
+    """Fetch an http(s) URL; never follows non-HTTP redirects.
+
+    TLS verification is enabled by default. ``verify_tls=False`` is available
+    for deliberate probing of self-signed/internal services and callers should
+    record that decision. Non-HTTP schemes and embedded credentials are
+    rejected before any network operation.
+    """
+    if not _validate_http_url(url):
+        logger.warning("Refusing non-HTTP(s) or malformed URL: %s", url[:200])
+        return None, {}, b""
+    context = _tls_context(verify_tls)
+    initial_host = (urlparse(url).hostname or "").lower()
+    opener = urllib.request.build_opener(
+        _RestrictedRedirects(initial_host),
+        urllib.request.HTTPSHandler(context=context),
+    )
     request = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
+        with opener.open(request, timeout=timeout) as response:
             return response.status, {k.lower(): v for k, v in response.headers.items()}, response.read(max_bytes)
     except urllib.error.HTTPError as error:
         body = error.read(max_bytes) if hasattr(error, "read") else b""
@@ -464,7 +567,10 @@ def analyze_dmarc(domain: str) -> Dict[str, object]:
 # ---------------------------------------------------------------------------
 def discover_subdomains_ct(domain: str, timeout: float = 15.0) -> List[str]:
     """Query certificate transparency logs via crt.sh for subdomain names."""
-    url = f"https://crt.sh/?q=%.{domain}&output=json"
+    if not _validate_hostname(domain):
+        logger.warning("Refusing CT query for invalid domain: %r", domain[:200])
+        return []
+    url = f"https://crt.sh/?q=%25.{quote(domain, safe='')}&output=json"
     status, _, body = http_get(url, timeout=timeout, max_bytes=1048576)
     if status != 200 or not body:
         return []
@@ -506,12 +612,41 @@ def discover_subdomains_dns(
     return sorted(found)
 
 
+def _recv_dns_tcp(sock: socket.socket, timeout: float) -> bytes:
+    """Read one length-prefixed TCP DNS message; returns b"" on error."""
+    sock.settimeout(timeout)
+    header = b""
+    while len(header) < 2:
+        chunk = sock.recv(2 - len(header))
+        if not chunk:
+            return b""
+        header += chunk
+    length = struct.unpack(">H", header)[0]
+    if length == 0:
+        return b""
+    data = b""
+    while len(data) < length:
+        chunk = sock.recv(min(65535, length - len(data)))
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
 def check_zone_transfer(domain: str, nameservers: Optional[List[str]] = None, timeout: float = 6.0) -> Dict[str, object]:
-    """Attempt an AXFR against each nameserver; a success is a HIGH finding."""
+    """Attempt an AXFR against each nameserver; a success is a HIGH finding.
+
+    Only a response that actually contains answer records is treated as a
+    successful transfer; a short error reply is not a zone dump.
+    """
+    if not _validate_hostname(domain):
+        return {"servers_checked": [], "vulnerable": [], "records": {}}
     servers = nameservers or dns_enumerate(domain, ["NS"]).get("NS", [])
     result: Dict[str, object] = {"servers_checked": [], "vulnerable": [], "records": {}}
     for server in servers:
         hostname = server.split()[-1] if " " in server else server
+        if not _validate_hostname(hostname):
+            continue
         try:
             address = socket.gethostbyname(hostname)
         except socket.gaierror:
@@ -521,13 +656,17 @@ def check_zone_transfer(domain: str, nameservers: Optional[List[str]] = None, ti
         query = _build_axfr_query(domain, transaction_id)
         try:
             with socket.create_connection((address, 53), timeout=timeout) as sock:
-                sock.settimeout(timeout)
                 # TCP DNS: 2-byte length prefix
                 sock.sendall(struct.pack(">H", len(query)) + query)
-                data = sock.recv(65535)
-                if len(data) > 14:
+                data = _recv_dns_tcp(sock, timeout)
+                if not data or len(data) < 12 or data[:2] != query[:2]:
+                    continue
+                # A refused/failed AXFR is a small error message, not a zone.
+                flags = struct.unpack(">H", data[2:4])[0]
+                answers = struct.unpack(">H", data[6:8])[0]
+                if flags & 0xF == 0 and (answers > 0 or len(data) > 512):
                     result["vulnerable"].append(hostname)
-                    result["records"][hostname] = "zone transfer responded with data"
+                    result["records"][hostname] = f"zone transfer responded with {answers} record(s)"
         except (socket.timeout, OSError):
             continue
     return result
@@ -546,6 +685,11 @@ def _build_axfr_query(domain: str, transaction_id: int) -> bytes:
 # ---------------------------------------------------------------------------
 def ip_geolocation(ip_address_value: str, timeout: float = 8.0) -> Dict[str, str]:
     """Geolocate an IP with the free ip-api.com endpoint."""
+    try:
+        ip_address_value = str(ipaddress.ip_address(ip_address_value))
+    except ValueError:
+        logger.warning("Refusing geolocation for non-IP value: %r", ip_address_value[:200])
+        return {}
     url = f"http://ip-api.com/json/{ip_address_value}?fields=status,country,regionName,city,isp,org,as,reverse,hosting,proxy"
     status, _, body = http_get(url, timeout=timeout)
     if status != 200 or not body:
@@ -762,42 +906,55 @@ WEB_SENSITIVE_PATHS = [
 
 
 def audit_sensitive_paths(base_url: str, timeout: float = 6.0) -> Tuple[List[Dict], Dict[str, str]]:
-    """Probe well-known sensitive paths; also harvest robots.txt/sitemap.xml."""
-    findings = []
-    harvested = {}
-    for path, description, marker in WEB_SENSITIVE_PATHS:
+    """Probe well-known sensitive paths; also harvest robots.txt/sitemap.xml.
+
+    Probes run concurrently with a bounded pool so one slow path cannot
+    dominate the audit. Results preserve the configured order.
+    """
+    def probe(item):
+        path, description, marker = item
         url = base_url.rstrip("/") + path
         status, _, body = http_get(url, timeout=timeout, max_bytes=131072)
-        if status is None:
-            continue
-        if path == "/robots.txt" and status == 200:
-            harvested["robots.txt"] = body[:4096].decode(errors="ignore")
-            continue
-        if path == "/sitemap.xml" and status == 200:
-            harvested["sitemap.xml"] = f"{len(body)} bytes"
-            continue
-        if description is None or status != 200:
-            continue
-        text = body[:4096].decode(errors="ignore").lower()
-        if marker and marker not in text:
-            continue
-        findings.append({
-            "check": description,
-            "severity": "HIGH",
-            "detail": f"{path} returned HTTP 200" + (f" and contains '{marker}'" if marker else ""),
-        })
+        return path, description, marker, status, body
+
+    findings = []
+    harvested = {}
+    workers = min(8, len(WEB_SENSITIVE_PATHS))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for path, description, marker, status, body in pool.map(probe, WEB_SENSITIVE_PATHS):
+            if status is None:
+                continue
+            if path == "/robots.txt" and status == 200:
+                harvested["robots.txt"] = body[:4096].decode(errors="ignore")
+                continue
+            if path == "/sitemap.xml" and status == 200:
+                harvested["sitemap.xml"] = f"{len(body)} bytes"
+                continue
+            if description is None or status != 200:
+                continue
+            text = body[:4096].decode(errors="ignore").lower()
+            if marker and marker not in text:
+                continue
+            findings.append({
+                "check": description,
+                "severity": "HIGH",
+                "detail": f"{path} returned HTTP 200" + (f" and contains '{marker}'" if marker else ""),
+            })
     return findings, harvested
 
 
-# ---------------------------------------------------------------------------
-# Main orchestration engine
-# ---------------------------------------------------------------------------
 def _normalize_target(target: str) -> Tuple[str, str, str, bool]:
     """Split user input into (domain, base_url, host_header, is_ip).
 
     Accepts "example.com", "https://example.com/path", "1.2.3.4".
+    Rejects non-HTTP(S) schemes, embedded credentials, whitespace and invalid
+    hosts before any request is made.
     """
     value = target.strip().rstrip("/")
+    if not value:
+        raise ValueError("target is required")
+    if any(ch in value for ch in "\r\n\t "):
+        raise ValueError("target contains whitespace")
     is_ip = False
     try:
         ipaddress.ip_address(value)
@@ -805,11 +962,22 @@ def _normalize_target(target: str) -> Tuple[str, str, str, bool]:
     except ValueError:
         pass
     if is_ip:
-        return value, f"https://{value}", value, True
+        # IPv6 literals must be bracketed inside a URL authority.
+        url_host = f"[{value}]" if ":" in value else value
+        return value, f"https://{url_host}", value, True
     if "://" in value:
         scheme, rest = value.split("://", 1)
-        host = rest.split("/", 1)[0]
-        return host, f"{scheme}://{host}", host, False
+        if scheme.lower() not in ("http", "https"):
+            raise ValueError("Only http and https targets are supported")
+        authority = rest.split("/", 1)[0]
+        if "@" in authority:
+            raise ValueError("Credentials in URLs are not allowed")
+        host = authority
+        if not _validate_hostname(host):
+            raise ValueError("Invalid target host")
+        return host, f"{scheme.lower()}://{host}", host, False
+    if not _validate_hostname(value):
+        raise ValueError("Invalid hostname or IP address")
     return value, f"https://{value}", value, False
 
 
@@ -828,6 +996,7 @@ def profile_website(
     level: str = "standard",
     include_subdomains: bool = None,
     timeout: float = 8.0,
+    insecure_tls: bool = False,
 ) -> Dict:
     """Run the full website intelligence and security profile.
 
@@ -835,10 +1004,16 @@ def profile_website(
       passive  — DNS, WHOIS, headers via one request, TLS certificate
       standard — passive + tech fingerprint, security audit, email security, geo
       deep     — standard + subdomain discovery (CT + DNS), zone transfer probe
+
+    TLS verification is on by default. Set ``insecure_tls`` (or
+    NEMESIS_INSECURE_TLS=1) only to probe self-signed/internal services; a
+    fallback to plaintext is then recorded explicitly.
     """
     level = (level or "standard").lower()
     if level not in ("passive", "standard", "deep"):
         raise ValueError("level must be passive, standard, or deep")
+    insecure_tls = bool(insecure_tls) or os.environ.get("NEMESIS_INSECURE_TLS", "").strip().lower() in ("1", "true", "yes")
+    verify_tls = not insecure_tls
 
     domain, base_url, host, is_ip = _normalize_target(target)
     started = time.monotonic()
@@ -869,15 +1044,26 @@ def profile_website(
         a_records = [host]
 
     # ---- HTTP headers + body ---------------------------------------------
-    status, headers, body = http_get(base_url, timeout=timeout)
-    if status is None and not base_url.startswith("https://"):
-        pass
+    status, headers, body = http_get(base_url, timeout=timeout, verify_tls=verify_tls)
+    tls_fallback = False
+    if status is None and base_url.startswith("https://") and verify_tls:
+        add_finding(
+            "TLS certificate verification failed",
+            "MEDIUM",
+            "The HTTPS connection could not be verified; falling back to plaintext HTTP for the remaining checks.",
+            "tls",
+        )
     if status is None:
-        # retry over plain http when https fails
-        status, headers, body = http_get(f"http://{host}", timeout=timeout)
+        # retry over plain http when https fails (recorded as an explicit fallback)
+        status, headers, body = http_get(f"http://{host}", timeout=timeout, verify_tls=False)
         if status is not None:
             profile["base_url"] = f"http://{host}"
             base_url = profile["base_url"]
+            tls_fallback = True
+    profile["tls_verification"] = (
+        "disabled" if insecure_tls else "fallback" if tls_fallback
+        else "verified" if base_url.startswith("https://") else "none"
+    )
     profile["http"] = {
         "status": status,
         "headers": headers,

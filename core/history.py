@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -39,9 +41,25 @@ class RecentTargetStore:
         return {"targets": []}
 
     def _save(self, data: Dict[str, Any]) -> None:
-        with self.path.open("w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
+        """Write history atomically with owner-only permissions."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".nemesis-history-", suffix=".tmp", dir=str(self.path.parent)
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2, ensure_ascii=False)
+                fh.write("\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, self.path)
+        finally:
+            if os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
 
     def add_target(
         self,

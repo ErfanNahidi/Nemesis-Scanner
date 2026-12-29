@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -16,6 +16,7 @@ Design goals:
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -52,9 +53,22 @@ def _load() -> Dict:
 def _save(settings: Dict) -> None:
     try:
         SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        temporary = SETTINGS_PATH.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(settings, indent=2), encoding="utf-8")
-        temporary.replace(SETTINGS_PATH)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".settings-", suffix=".json.tmp", dir=str(SETTINGS_PATH.parent)
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(settings, handle, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, SETTINGS_PATH)
+        finally:
+            if os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
     except OSError as error:
         logger.warning("Could not save settings: %s", error)
 

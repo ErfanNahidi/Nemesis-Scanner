@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -48,7 +48,13 @@ if not IS_TTY:
 
 
 def clear_screen():
-    os.system("cls" if os.name == "nt" else "clear")
+    if os.name == "nt":
+        os.system("cls")
+    else:
+        # ANSI clear avoids spawning a subprocess for a fixed command.
+        import sys
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
 
 
 def _visible_len(text: str) -> int:

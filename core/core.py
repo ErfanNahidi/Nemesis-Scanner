@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -13,8 +13,10 @@ import asyncio
 import concurrent.futures
 import ipaddress
 import os
+import shlex
 import socket
 import ssl
+import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Any, Tuple
 from collections import defaultdict
 from datetime import datetime
@@ -25,12 +27,24 @@ from .vulnerability import (
     search_exploits_vulners,
 )
 from .vulnerability.online import enrich_with_epss_kev, _has_vulners_key
+from .vulnerability.matching import (
+    CONFIRMED,
+    LIKELY,
+    POSSIBLE,
+    classify_finding,
+    extract_cve_ids,
+    extract_version,
+    index_unique_findings,
+    normalize_cve_id,
+    prioritize_finding,
+)
+from .vulnerability.cpe import normalize_product
 
 
 # ---------------------------------------------------------------------------
 # Constants & Configuration
 # ---------------------------------------------------------------------------
-VERSION = "4.2.0"
+VERSION = "4.2.1"
 AUTHOR = "Erfan Nahidi"
 
 EXPLOITDB_SEARCH = "https://www.exploit-db.com/search?cve="
@@ -122,21 +136,18 @@ def get_exploitdb_links(cve_id: str) -> str:
 def check_ftp_anonymous(host: str, port: int, timeout: float = 5.0) -> Optional[str]:
     """Try anonymous FTP login. Returns success message or None."""
     try:
-        s = socket.create_connection((host, port), timeout=timeout)
-        s.settimeout(timeout)
-        banner = s.recv(1024).decode(errors="ignore")
-        s.sendall(b"USER anonymous\r\n")
-        resp = s.recv(1024).decode(errors="ignore")
-        if "331" in resp or "230" in resp:
-            s.sendall(b"PASS anonymous\r\n")
-            resp2 = s.recv(1024).decode(errors="ignore")
-            if "230" in resp2:
-                s.close()
-                return "Anonymous FTP login allowed (full access)"
-            elif "331" in resp2:
-                s.close()
-                return "Anonymous FTP login accepted, password required"
-        s.close()
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.recv(1024)
+            s.sendall(b"USER anonymous\r\n")
+            resp = s.recv(1024).decode(errors="ignore")
+            if "331" in resp or "230" in resp:
+                s.sendall(b"PASS anonymous\r\n")
+                resp2 = s.recv(1024).decode(errors="ignore")
+                if "230" in resp2:
+                    return "Anonymous FTP login allowed (full access)"
+                if "331" in resp2:
+                    return "Anonymous FTP login accepted, password required"
     except Exception:
         pass
     return None
@@ -149,18 +160,23 @@ def check_http_security_headers(host: str, port: int, use_ssl: bool = False, tim
             ctx = ssl.create_default_context()
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-            s = ctx.wrap_socket(socket.create_connection((host, port), timeout=timeout), server_hostname=host)
+            raw = socket.create_connection((host, port), timeout=timeout)
+            s = ctx.wrap_socket(raw, server_hostname=host)
         else:
             s = socket.create_connection((host, port), timeout=timeout)
-        s.settimeout(timeout)
-        s.sendall(f"GET / HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
-        data = b""
-        while True:
-            chunk = s.recv(4096)
-            if not chunk:
-                break
-            data += chunk
-        s.close()
+        try:
+            s.settimeout(timeout)
+            s.sendall(f"GET / HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+            data = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+                if len(data) > 262144:
+                    break
+        finally:
+            s.close()
         headers_str = data.split(b"\r\n\r\n")[0].decode(errors="ignore") if b"\r\n\r\n" in data else ""
         headers = {}
         for line in headers_str.split("\r\n")[1:]:
@@ -196,11 +212,11 @@ def check_tls_weaknesses(host: str, port: int, timeout: float = 5.0) -> List[str
             ctx.verify_mode = ssl.CERT_NONE
             ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
             ctx.maximum_version = version
-            s = ctx.wrap_socket(
+            with ctx.wrap_socket(
                 socket.create_connection((host, port), timeout=timeout),
                 server_hostname=host,
-            )
-            s.close()
+            ) as s:
+                s.close()
             issues.append(f"Weak protocol enabled: {name}")
         except (ssl.SSLError, OSError):
             continue
@@ -221,12 +237,11 @@ def _certificate_issues(host: str, port: int, timeout: float) -> List[str]:
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
-        s = ctx.wrap_socket(
+        with ctx.wrap_socket(
             socket.create_connection((host, port), timeout=timeout),
             server_hostname=host,
-        )
-        cert = s.getpeercert()
-        s.close()
+        ) as s:
+            cert = s.getpeercert()
     except ssl.SSLCertVerificationError as error:
         issues.append(f"Untrusted certificate: {error.verify_message}")
         cert = _get_cert_without_verification(host, port, timeout)
@@ -242,13 +257,11 @@ def _get_cert_without_verification(host: str, port: int, timeout: float) -> Opti
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        s = ctx.wrap_socket(
+        with ctx.wrap_socket(
             socket.create_connection((host, port), timeout=timeout),
             server_hostname=host,
-        )
-        cert = s.getpeercert()
-        s.close()
-        return cert
+        ) as s:
+            return s.getpeercert()
     except Exception:
         return None
 
@@ -337,11 +350,10 @@ def build_snmp_getrequest(community: str, oid: str = "1.3.6.1.2.1.1.1.0", reques
 def check_snmp_community(host: str, port: int = 161, community: str = "public", timeout: float = 3.0) -> Optional[str]:
     """Send a real SNMPv1 GetRequest; return a finding when the community works."""
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.settimeout(timeout)
-        sock.sendto(build_snmp_getrequest(community), (host, port))
-        data, _ = sock.recvfrom(4096)
-        sock.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.sendto(build_snmp_getrequest(community), (host, port))
+            data, _ = sock.recvfrom(4096)
     except (socket.timeout, OSError):
         return None
     if not data or len(data) < 4:
@@ -425,27 +437,33 @@ def _http_request(
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        sock = ctx.wrap_socket(socket.create_connection((host, port), timeout=timeout), server_hostname=host)
+        raw = socket.create_connection((host, port), timeout=timeout)
+        sock = ctx.wrap_socket(raw, server_hostname=host)
     else:
         sock = socket.create_connection((host, port), timeout=timeout)
-    sock.settimeout(timeout)
-    request = (
-        f"{method} {path} HTTP/1.0\r\nHost: {host}\r\n"
-        f"User-Agent: NemesisScanner/{VERSION}\r\nConnection: close\r\n\r\n"
-    ).encode()
-    sock.sendall(request)
-    data = b""
-    while True:
+    try:
+        sock.settimeout(timeout)
+        request = (
+            f"{method} {path} HTTP/1.0\r\nHost: {host}\r\n"
+            f"User-Agent: NemesisScanner/{VERSION}\r\nConnection: close\r\n\r\n"
+        ).encode()
+        sock.sendall(request)
+        data = b""
+        while True:
+            try:
+                chunk = sock.recv(4096)
+            except (socket.timeout, OSError):
+                break
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > 262144:  # cap at 256 KiB
+                break
+    finally:
         try:
-            chunk = sock.recv(4096)
-        except (socket.timeout, OSError):
-            break
-        if not chunk:
-            break
-        data += chunk
-        if len(data) > 262144:  # cap at 256 KiB
-            break
-    sock.close()
+            sock.close()
+        except OSError:
+            pass
     header_blob, _, body = data.partition(b"\r\n\r\n")
     lines = header_blob.decode(errors="ignore").split("\r\n")
     status_line = lines[0] if lines else ""
@@ -539,33 +557,52 @@ def check_sensitive_paths(
     timeout: float = 4.0,
     paths: Optional[List[Tuple[str, str]]] = None,
 ) -> List[str]:
-    """Probe a compact list of well-known sensitive paths (non-destructive GETs)."""
-    issues = []
-    for path, description in (paths or _SENSITIVE_PATHS):
+    """Probe a compact list of well-known sensitive paths (non-destructive GETs).
+
+    Probes run concurrently (bounded) so a slow path cannot dominate the scan.
+    Results preserve the configured order.
+    """
+    issues: List[str] = []
+    targets = list(paths or _SENSITIVE_PATHS)
+
+    def probe(target: Tuple[str, str]) -> Optional[str]:
+        path, description = target
         try:
             _, status_line, body = _http_request(host, port, use_ssl, path=path, timeout=timeout)
         except Exception:
-            continue
+            return None
         if not status_line:
-            continue
-        status_code = status_line.split(" ")[1] if " " in status_line and len(status_line.split(" ")) > 1 else ""
+            return None
+        parts = status_line.split(" ")
+        status_code = parts[1] if len(parts) > 1 else ""
         if status_code != "200":
-            continue
-        # Avoid flagging SPA catch-all routes: require actual content match heuristics
+            return None
         lowered_body = body[:4096].decode(errors="ignore").lower()
         if path == "/.git/config" and "[core]" not in body[:512].decode(errors="ignore"):
-            continue
+            return None
         if path == "/.env" and "=" not in body[:512].decode(errors="ignore"):
-            continue
+            return None
         if path == "/phpinfo.php" and "php version" not in lowered_body:
-            continue
+            return None
         if path in ("/server-status", "/server-info") and "server status" not in lowered_body and "server information" not in lowered_body:
-            continue
+            return None
         if path == "/manager/html" and "tomcat" not in lowered_body:
-            continue
+            return None
         if path in ("/actuator", "/actuator/env") and '"_links"' not in body[:2048].decode(errors="ignore") and "activeprofiles" not in lowered_body:
-            continue
-        issues.append(f"{description} ({path})")
+            return None
+        return f"{description} ({path})"
+
+    workers = min(8, len(targets))
+    if workers <= 1:
+        for target in targets:
+            found = probe(target)
+            if found:
+                issues.append(found)
+        return issues
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        for found in pool.map(probe, targets):
+            if found:
+                issues.append(found)
     return issues
 
 
@@ -577,9 +614,10 @@ def check_tls_cipher_suites(host: str, port: int, timeout: float = 5.0) -> List[
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         ctx.set_ciphers("DEFAULT@SECLEVEL=0")
-        sock = ctx.wrap_socket(socket.create_connection((host, port), timeout=timeout), server_hostname=host)
-        cipher = sock.cipher()
-        sock.close()
+        with ctx.wrap_socket(
+            socket.create_connection((host, port), timeout=timeout), server_hostname=host
+        ) as sock:
+            cipher = sock.cipher()
         if cipher:
             name = (cipher[0] or "").lower()
             weak_names = ("rc4", "des", "3des", "md5", "null", "export", "anon")
@@ -591,6 +629,12 @@ def check_tls_cipher_suites(host: str, port: int, timeout: float = 5.0) -> List[
 
 
 def _finding(description: str, severity: str = "MEDIUM") -> Dict:
+    """Create a non-CVE configuration observation.
+
+    Deep inspection probes (missing headers, exposed paths, weak TLS) are
+    configuration findings, not CVE matches. They are tagged explicitly so the
+    report can separate them from confirmed software vulnerabilities.
+    """
     return {
         "cve": "",
         "description": description,
@@ -600,12 +644,35 @@ def _finding(description: str, severity: str = "MEDIUM") -> Dict:
         "exploitdb_url": "",
         "exploits": [],
         "data_source": "deep_inspection",
+        "finding_kind": "configuration",
+        "is_vulnerability": False,
+        "classification": "possible",
+        "confidence": 0.5,
+        "evidence": ["active probe response"],
+        "source": "deep_inspection",
     }
 
 
+def _looks_like_script_error(text: str) -> bool:
+    lowered = text.lower()
+    markers = ("nmap error", "script error", "failed to", "error:", "exit status", "connection refused")
+    return any(marker in lowered for marker in markers)
+
+
+def _looks_like_noise(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in ("script complete", "no results", "0 ports", "quit"))
+
+
 def run_deep_checks(target_ip: str, service: Dict) -> List[Dict]:
-    """Perform active probing based on service name/port. Returns list of vulnerability-like dicts."""
-    vulns = []
+    """Perform active probing based on service name/port.
+
+    Independent checks run in a bounded thread pool; all results are
+    configuration observations, not CVE matches. A slow or unreachable service
+    never blocks unrelated checks indefinitely because each probe has its own
+    timeout and the HTTP client caps response size.
+    """
+    vulns: List[Dict] = []
     port = service["port"]
     proto = service["proto"]
     name = service["name"].lower()
@@ -617,32 +684,55 @@ def run_deep_checks(target_ip: str, service: Dict) -> List[Dict]:
                 vulns.append(_finding(finding_text, "HIGH"))
         return vulns
 
-    # FTP
-    if "ftp" in name or port == 21:
+    def ftp_check() -> List[Dict]:
         anon = check_ftp_anonymous(target_ip, port)
-        if anon:
-            vulns.append(_finding(anon, "HIGH"))
+        return [_finding(anon, "HIGH")] if anon else []
 
     # HTTP/HTTPS hardening + exposure checks
     webish = (
         "http" in name
         or port in (80, 443, 8080, 8443, 8000, 8008, 8888, 9000, 9090, 3000, 5000)
     )
+    web_checks: Dict[str, callable] = {}
     if webish:
         use_ssl = port in (443, 8443) or "https" in name or "ssl" in service.get("product", "").lower()
-        for issue in check_http_security_headers(target_ip, port, use_ssl):
-            vulns.append(_finding(issue, "MEDIUM"))
-        for issue in check_http_cookie_flags(target_ip, port, use_ssl):
-            vulns.append(_finding(issue, "LOW"))
-        for issue in check_http_dangerous_methods(target_ip, port, use_ssl):
-            vulns.append(_finding(issue, "MEDIUM"))
-        for issue in check_sensitive_paths(target_ip, port, use_ssl):
-            vulns.append(_finding(issue, "HIGH"))
+        web_checks["headers"] = lambda: [
+            _finding(issue, "MEDIUM") for issue in check_http_security_headers(target_ip, port, use_ssl)
+        ]
+        web_checks["cookies"] = lambda: [
+            _finding(issue, "LOW") for issue in check_http_cookie_flags(target_ip, port, use_ssl)
+        ]
+        web_checks["methods"] = lambda: [
+            _finding(issue, "MEDIUM") for issue in check_http_dangerous_methods(target_ip, port, use_ssl)
+        ]
+        web_checks["paths"] = lambda: [
+            _finding(issue, "HIGH") for issue in check_sensitive_paths(target_ip, port, use_ssl)
+        ]
         if use_ssl:
-            for issue in check_tls_weaknesses(target_ip, port):
-                vulns.append(_finding(issue, "HIGH" if "weak" in issue.lower() or "expired" in issue.lower() else "MEDIUM"))
-            for issue in check_tls_cipher_suites(target_ip, port):
-                vulns.append(_finding(issue, "MEDIUM"))
+            web_checks["tls_versions"] = lambda: [
+                _finding(issue, "HIGH" if "weak" in issue.lower() or "expired" in issue.lower() else "MEDIUM")
+                for issue in check_tls_weaknesses(target_ip, port)
+            ]
+            web_checks["tls_ciphers"] = lambda: [
+                _finding(issue, "MEDIUM") for issue in check_tls_cipher_suites(target_ip, port)
+            ]
+
+    tasks: List[tuple] = []
+    if "ftp" in name or port == 21:
+        tasks.append(("ftp", ftp_check))
+    tasks.extend((label, fn) for label, fn in web_checks.items())
+
+    if tasks:
+        workers = min(6, len(tasks))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(fn): label for label, fn in tasks}
+            for future in concurrent.futures.as_completed(futures):
+                label = futures[future]
+                try:
+                    vulns.extend(future.result())
+                except Exception as error:
+                    # A failing probe must not abort the rest of the scan.
+                    logger.debug("Deep check %s failed for %s:%s: %s", label, target_ip, port, error)
     return vulns
 
 # ---------------------------------------------------------------------------
@@ -702,12 +792,14 @@ class NemesisScanner:
         else:
             self.scan_mode = scan_mode.lower()
 
-        self.nm = _load_python_nmap().PortScanner()
+        self.nm = None
         self.scan_data = None
         self.os_info = "Unknown"
         self._target_ip = None  # will be resolved
         self._deep_check_cache = {}
         self._cve_cache = {}
+        self._scan_notes: List[str] = []
+        self._scan_complete = False
 
     def _resolve_target(self) -> str:
         """Resolve target to IP; for IPv6 we rely on nmap -6."""
@@ -824,26 +916,108 @@ class NemesisScanner:
 
         return " ".join(args)
 
+    def _nmap_command(self, arguments: str) -> List[str]:
+        """Build an argv list for nmap, writing XML to stdout.
+
+        Invoking nmap directly (instead of through python-nmap) lets the async
+        scanner terminate the process on cancellation and avoids leaking a
+        worker thread when a scan is aborted.
+        """
+        tokens = shlex.split(arguments)
+        # Callers normally pass scan options only; make sure the target is
+        # always part of the command. Accept full argument strings that already
+        # include the target so older callers keep working without duplication.
+        if self.target and self.target not in tokens:
+            tokens.append(self.target)
+        return ["nmap", *tokens, "-oX", "-"]
+
+    @staticmethod
+    def _parse_nmap_xml(xml_text: str) -> Optional[Dict]:
+        """Convert nmap XML output into the internal scan_data structure."""
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError:
+            return None
+        hosts = root.findall("host")
+        if not hosts:
+            return None
+        host_el = hosts[0]
+        status_el = host_el.find("status")
+        status = status_el.get("state", "unknown") if status_el is not None else "unknown"
+        if status != "up":
+            return None
+        addresses: Dict[str, str] = {}
+        for address in host_el.findall("address"):
+            addr_type = address.get("addrtype")
+            addr_val = address.get("addr")
+            if addr_type and addr_val:
+                addresses[addr_type] = addr_val
+        services: Dict[str, Dict[str, Dict]] = {}
+        for proto in ("tcp", "udp"):
+            ports: Dict[str, Dict] = {}
+            for port_el in host_el.findall("ports/port"):
+                if port_el.get("protocol") != proto:
+                    continue
+                portid = port_el.get("portid", "")
+                state_el = port_el.find("state")
+                service_el = port_el.find("service")
+                scripts = {
+                    script.get("id", ""): script.get("output", "") or ""
+                    for script in port_el.findall("script")
+                }
+                ports[portid] = {
+                    "state": state_el.get("state", "") if state_el is not None else "",
+                    "name": service_el.get("name", "") if service_el is not None else "",
+                    "product": service_el.get("product", "") if service_el is not None else "",
+                    "version": service_el.get("version", "") if service_el is not None else "",
+                    "extrainfo": service_el.get("extrainfo", "") if service_el is not None else "",
+                    "tunnel": service_el.get("tunnel", "") if service_el is not None else "",
+                    "script": scripts,
+                }
+            if ports:
+                services[proto] = ports
+        osmatch = [
+            {"name": match.get("name", ""), "accuracy": match.get("accuracy", "")}
+            for match in host_el.findall("os/osmatch")
+        ]
+        hostnames = [
+            {"name": hostname.get("name", ""), "type": hostname.get("type", "")}
+            for hostname in host_el.findall("hostnames/hostname")
+        ]
+        return {
+            "status": {"state": status},
+            "addresses": addresses,
+            "hostnames": hostnames,
+            "tcp": services.get("tcp", {}),
+            "udp": services.get("udp", {}),
+            "osmatch": osmatch,
+        }
+
     def _run_nmap(self, arguments: str) -> None:
-        """Run one Nmap scan synchronously; caller wraps this in an executor."""
-        self.nm.scan(self.target, arguments=arguments)
+        """Synchronous nmap execution using the same XML parser (compat)."""
+        import subprocess
+
+        process = subprocess.run(
+            self._nmap_command(arguments),
+            capture_output=True,
+            text=True,
+        )
+        if process.returncode != 0:
+            raise RuntimeError(process.stderr.strip()[:500])
+        parsed = self._parse_nmap_xml(process.stdout)
+        if parsed is None:
+            raise RuntimeError("nmap returned no responsive host")
+        self.scan_data = parsed
 
     def _primary_host(self) -> Optional[str]:
-        """Return the Nmap host entry that represents the requested target.
-
-        Single hosts are keyed by their address; IPv6 and resolved names are
-        keyed differently, so fall back to the first host Nmap reported.
-        """
-        hosts = self.nm.all_hosts()
-        if self.target in hosts:
-            return self.target
-        try:
-            normalized = str(ipaddress.ip_address(self.target.strip()))
-        except ValueError:
-            normalized = None
-        if normalized and normalized in hosts:
-            return normalized
-        return hosts[0] if len(hosts) == 1 else None
+        """Return the address of the scanned host, if known."""
+        if not self.scan_data:
+            return None
+        addresses = self.scan_data.get("addresses", {})
+        for key in ("ipv4", "ipv6"):
+            if addresses.get(key):
+                return addresses[key]
+        return self.target
 
     def _fallback_arguments(self) -> str:
         """Safe unprivileged retry used when a preset returns no TCP services."""
@@ -852,48 +1026,78 @@ class NemesisScanner:
             parts.append("-6")
         return " ".join(parts)
 
+    async def _run_nmap_async(self, arguments: str) -> bool:
+        """Run nmap asynchronously and parse its XML output.
+
+        Cancellation kills the nmap process, so an aborted scan does not leave
+        a child process or a blocked worker thread behind.
+        """
+        command = self._nmap_command(arguments)
+        logger.debug("Running: %s", " ".join(command))
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError as error:
+            logger.error("Could not start nmap: %s", error)
+            self._scan_notes.append(f"nmap could not be started: {error}")
+            return False
+        try:
+            stdout, stderr = await process.communicate()
+        except asyncio.CancelledError:
+            process.kill()
+            await process.wait()
+            raise
+        if process.returncode != 0:
+            logger.error("nmap exited with %s: %s", process.returncode, stderr.decode(errors="ignore")[:500])
+            self._scan_notes.append(f"nmap exited with code {process.returncode}")
+            return False
+        parsed = self._parse_nmap_xml(stdout.decode(errors="ignore"))
+        if parsed is None:
+            logger.error("nmap produced no responsive host")
+            self._scan_notes.append("nmap returned no responsive host")
+            return False
+        self.scan_data = parsed
+        return True
+
     async def run_scan_async(self):
-        loop = asyncio.get_running_loop()
         nmap_args = self._nmap_arguments()
         logger.info(f"Scanning {self.target} with args: {nmap_args}")
-        # Fix: remove sudo=True (not supported by python-nmap)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            await loop.run_in_executor(pool, self._run_nmap, nmap_args)
+        self.scan_data = None
+        self._scan_complete = False
 
-        # Fallback for the false-empty result pattern: if a script-heavy quick scan finds host up
-        # but no TCP services, retry with a safer port set and without aggressive NSE wildcard
-        # script filters. This preserves the feature while avoiding misleading "No open services"
-        # results on valid hosts.
-        if self._primary_host() in self.nm.all_hosts():
-            host_data = self.nm[self._primary_host()]
-            tcp_data = host_data.get("tcp", {})
-            if not tcp_data and self.scan_mode in ("quick", "common"):
+        if not await self._run_nmap_async(nmap_args):
+            if self.scan_mode in ("quick", "common"):
+                # A false-empty result is common on hosts with filtered or
+                # restricted exposure; retry with a conservative connect scan.
                 fallback_args = self._fallback_arguments()
                 logger.warning(
-                    "No TCP services returned for %s with the default preset; retrying with a safe fallback scan (%s)",
+                    "Default preset returned no services for %s; retrying with safe fallback (%s)",
                     self.target,
                     fallback_args,
                 )
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    await loop.run_in_executor(pool, self._run_nmap, fallback_args)
+                if await self._run_nmap_async(fallback_args):
+                    if self.scan_data and self.scan_data.get("tcp"):
+                        self._scan_notes.append("Fallback scan used after empty/default result")
+            if self.scan_data is None:
+                logger.error(f"Host {self.target} not reachable or scan failed.")
+                return
 
-        if self._primary_host() in self.nm.all_hosts():
-            self.scan_data = self.nm[self._primary_host()]
-            os_matches = self.scan_data.get("osmatch", [])
-            if os_matches:
-                self.os_info = os_matches[0]["name"]
-            # Resolve IP for deep checks
-            addresses = self.scan_data.get("addresses", {})
-            if "ip" in addresses:
-                self._target_ip = addresses["ip"]
-            elif "ipv6" in addresses:
-                self._target_ip = addresses["ipv6"]
-            if not self._target_ip:
-                self._target_ip = self._resolve_target()
-            logger.info(f"Scan complete. OS: {self.os_info}")
-        else:
-            logger.error(f"Host {self.target} not reachable.")
-            self.scan_data = None
+        if self.scan_mode in ("quick", "common") and not self.scan_data.get("tcp") and self.scan_data.get("udp"):
+            # UDP-only evidence is still a result, but TCP emptiness deserves a
+            # note rather than being reported as a full picture.
+            self._scan_notes.append("No TCP services found; UDP results only")
+
+        self._scan_complete = True
+        self.os_info = "Unknown"
+        os_matches = self.scan_data.get("osmatch", [])
+        if os_matches:
+            self.os_info = os_matches[0].get("name", "Unknown")
+        addresses = self.scan_data.get("addresses", {})
+        self._target_ip = addresses.get("ipv4") or addresses.get("ipv6") or self._resolve_target()
+        logger.info(f"Scan complete. OS: {self.os_info}")
 
     def extract_services(self) -> List[Dict]:
         if not self.scan_data:
@@ -932,18 +1136,142 @@ class NemesisScanner:
             self.vuln_source,
         )
 
+    @staticmethod
+    def _annotate_finding(finding: Dict, service: Dict) -> Dict:
+        """Attach detected product/version/service context to a finding.
+
+        This context is used for deduplication and display; it does not
+        influence the version decision, which was made with the same values.
+        """
+        vendor, cpe_product = normalize_product(service["name"], service.get("product", ""))
+        finding.setdefault("vendor", vendor or "")
+        finding.setdefault("product", service.get("product") or cpe_product or "")
+        finding.setdefault("version", extract_version(service.get("version", "")) or "")
+        finding.setdefault("detected_service", f"{service['proto']}/{service['port']} {service['name']}")
+        finding.setdefault("detected_product", service.get("product", ""))
+        finding.setdefault("detected_version", service.get("version", ""))
+        return finding
+
+    def _dedupe_findings(self, findings: List[Dict]) -> List[Dict]:
+        """De-duplicate within a service, preferring authoritative sources."""
+        unique: Dict[Any, Dict] = {}
+        order: List[Any] = []
+        priority = {
+            "nvd_cpe": 0,
+            "local_database": 1,
+            "nvd_keyword_verified": 2,
+            "local_cache_fallback": 3,
+            "nse_script": 4,
+            "deep_inspection": 5,
+        }
+        for raw in findings:
+            finding = dict(raw)
+            cve = normalize_cve_id(finding.get("cve"))
+            if cve:
+                key: Any = ("cve", cve.lower())
+            else:
+                text = " ".join(str(finding.get("description", "")).lower().split())
+                key = ("observation", text[:160])
+            if key not in unique:
+                finding.setdefault("evidence", [])
+                finding.setdefault("exploits", [])
+                finding.setdefault("exploitdb_url", "")
+                unique[key] = finding
+                order.append(key)
+                continue
+            existing = unique[key]
+            existing_priority = priority.get(existing.get("data_source"), 9)
+            new_priority = priority.get(finding.get("data_source"), 9)
+            evidence = list(existing.get("evidence") or [])
+            for item in finding.get("evidence") or []:
+                if item not in evidence:
+                    evidence.append(item)
+            existing["evidence"] = evidence
+            if not existing.get("exploits") and finding.get("exploits"):
+                existing["exploits"] = finding["exploits"]
+            if not existing.get("exploit_available") and finding.get("exploit_available"):
+                existing["exploit_available"] = True
+            if not existing.get("exploitdb_url") and finding.get("exploitdb_url"):
+                existing["exploitdb_url"] = finding["exploitdb_url"]
+            if new_priority < existing_priority:
+                for field in ("description", "severity", "cvss_score", "cvss_vector",
+                              "classification", "confidence", "classification_reason",
+                              "data_source", "source"):
+                    if finding.get(field) not in (None, ""):
+                        existing[field] = finding[field]
+                existing["evidence"] = evidence
+        return [unique[key] for key in order]
+
+    def _script_findings(self, service: Dict) -> List[Dict]:
+        """Turn NSE vuln-script output into evidence-backed findings.
+
+        CVE identifiers extracted from the output become possible vulnerabilities
+        (script evidence is not authoritative). Output without CVEs is kept as a
+        configuration observation only when it looks like a real result, and
+        script errors are discarded rather than reported as vulnerabilities.
+        """
+        results: List[Dict] = []
+        for script_name, output in (service.get("script") or {}).items():
+            if "vuln" not in script_name.lower() or not output:
+                continue
+            text = output.strip()
+            if _looks_like_script_error(text):
+                continue
+            found = False
+            for line in text.splitlines():
+                line_cves = extract_cve_ids(line)
+                if not line_cves:
+                    continue
+                found = True
+                for cve in dict.fromkeys(line_cves):
+                    results.append({
+                        "cve": cve,
+                        "description": f"NSE {script_name}: {line.strip()[:500]}",
+                        "cvss_score": None,
+                        "severity": "MEDIUM",
+                        "exploit_available": False,
+                        "exploitdb_url": f"https://www.exploit-db.com/search?cve={cve}",
+                        "exploits": [],
+                        "data_source": "nse_script",
+                        "source": "nmap NSE script",
+                        "evidence": [f"nmap script {script_name} output"],
+                        "finding_kind": "vulnerability",
+                        "is_vulnerability": True,
+                        "classification": "possible",
+                        "confidence": 0.45,
+                        "classification_reason": "Identified by an Nmap vulnerability script; not independently verified.",
+                    })
+            if not found and not _looks_like_noise(text):
+                results.append({
+                    "cve": "",
+                    "description": f"NSE {script_name} output: {text[:300]}",
+                    "cvss_score": None,
+                    "severity": "LOW",
+                    "exploit_available": False,
+                    "exploitdb_url": "",
+                    "exploits": [],
+                    "data_source": "nse_script",
+                    "source": "nmap NSE script",
+                    "evidence": [f"nmap script {script_name} output"],
+                    "finding_kind": "configuration",
+                    "is_vulnerability": False,
+                    "classification": "possible",
+                    "confidence": 0.35,
+                    "classification_reason": "Script output without CVE identifiers; not a CVE confirmation.",
+                })
+        return results
+
     async def _correlate_cves(self, service: Dict) -> List[Dict]:
         cache_key = self._service_cache_key(service)
         if cache_key in self._cve_cache:
             return self._cve_cache[cache_key]
 
-        cves = []
-        # Static vulns first
-        static_vulns = self.get_static_vulns(service)
-        cves.extend(static_vulns)
+        findings: List[Dict] = []
+        # Local advisories first
+        findings.extend(self.get_static_vulns(service))
 
         if self.vuln_check:
-            # Live NVD queries
+            # Live NVD queries, already validated/filtered by lookup_nvd_vulnerabilities.
             loop = asyncio.get_running_loop()
             live_cves = await loop.run_in_executor(
                 None,
@@ -954,49 +1282,63 @@ class NemesisScanner:
                 self.nvd_api_key,
                 self.vuln_source == "online",
             )
-            for lcve in live_cves:
-                if not any(c["cve"] == lcve["cve"] for c in cves if c["cve"]):
-                    cves.append(lcve)
+            findings.extend(live_cves)
 
-        # Enrich with Vulners exploits
-        for cve_entry in cves:
+        # NSE vulnerability script output
+        findings.extend(self._script_findings(service))
+
+        findings = self._dedupe_findings(findings)
+
+        for finding in findings:
+            self._annotate_finding(finding, service)
+
+        # Enrich with Vulners exploits (online only). Exploits are references,
+        # not proof of exploitability.
+        for finding in findings:
+            cve = normalize_cve_id(finding.get("cve"))
             if (
                 self.vuln_source == "online"
-                and cve_entry.get("cve")
+                and cve
                 and (self.vulners_api_key or _has_vulners_key())
             ):
                 exploits = await asyncio.get_running_loop().run_in_executor(
                     None,
                     search_exploits_vulners,
-                    cve_entry["cve"],
+                    cve,
                     self.vulners_api_key,
                 )
-                cve_entry["exploits"] = [{
+                finding["exploits"] = [{
                     "title": e.get("title", ""),
                     "url": e.get("href", ""),
                     "type": e.get("type", ""),
                 } for e in exploits]
                 if exploits:
-                    cve_entry["exploit_available"] = True
-            # Ensure exploitdb_url
-            if "exploitdb_url" not in cve_entry:
-                cve_entry["exploitdb_url"] = get_exploitdb_links(cve_entry.get("cve", ""))
+                    finding["exploit_available"] = True
+                    finding.setdefault("evidence", []).append("Vulners exploit reference")
+            if "exploitdb_url" not in finding:
+                finding["exploitdb_url"] = get_exploitdb_links(cve) if cve else ""
 
-        # Add nmap script output (from scan)
-        for script_name, output in service.get("script", {}).items():
-            if "vuln" in script_name.lower() and output:
-                cves.append({
-                    "cve": "",
-                    "description": f"Script {script_name}: {output.strip()[:200]}",
-                    "cvss_score": None,
-                    "severity": "MEDIUM",
-                    "exploit_available": False,
-                    "exploitdb_url": "",
-                    "exploits": [],
-                })
+        # Ensure every finding carries classification/provenance/evidence.
+        vendor, cpe_product = normalize_product(service["name"], service.get("product", ""))
+        version = service.get("version", "")
+        for finding in findings:
+            if not finding.get("classification"):
+                authoritative = finding.get("data_source") in ("nvd_cpe", "local_database")
+                classify_finding(
+                    finding, version, vendor, cpe_product,
+                    cve_verified=authoritative,
+                )
+            finding.setdefault("finding_kind", "vulnerability" if finding.get("cve") else "configuration")
+            finding.setdefault("is_vulnerability", bool(finding.get("cve")) and finding.get("finding_kind") == "vulnerability")
+            if finding.get("finding_kind") != "vulnerability":
+                finding["is_vulnerability"] = False
+            finding.setdefault("evidence", [])
+            finding.setdefault("source", finding.get("data_source", "unknown"))
+            if not finding.get("classification_reason"):
+                finding["classification_reason"] = "Matched by product/version evidence."
 
-        self._cve_cache[cache_key] = cves
-        return cves
+        self._cve_cache[cache_key] = findings
+        return findings
 
     async def _correlate_service(self, service: Dict):
         key = f"{service['proto']}/{service['port']} {service['name']} {service['product']} {service['version']}".strip()
@@ -1010,38 +1352,89 @@ class NemesisScanner:
                 self._deep_check_cache[deep_check_key] = await loop.run_in_executor(
                     None, run_deep_checks, self._target_ip, service
                 )
-            deep_vulns = self._deep_check_cache[deep_check_key]
-            if deep_vulns:
-                for dv in deep_vulns:
-                    if not any(v.get("description") == dv["description"] for v in vulns):
-                        dv.setdefault("exploits", [])
-                        dv.setdefault("exploitdb_url", "")
-                        vulns.append(dv)
+            deep_findings = self._deep_check_cache[deep_check_key]
+            existing = {
+                (normalize_cve_id(v.get("cve")).lower() if normalize_cve_id(v.get("cve")) else "obs:" + " ".join(str(v.get("description", "")).lower().split())[:120])
+                for v in vulns
+            }
+            for deep in deep_findings:
+                cve = normalize_cve_id(deep.get("cve"))
+                key_id = cve.lower() if cve else "obs:" + " ".join(str(deep.get("description", "")).lower().split())[:120]
+                if key_id in existing:
+                    continue
+                self._annotate_finding(deep, service)
+                deep.setdefault("exploits", [])
+                deep.setdefault("exploitdb_url", "")
+                vulns.append(deep)
+                existing.add(key_id)
         return key, vulns
 
     async def correlate_vulns(self, services: List[Dict]) -> Dict[str, List[Dict]]:
+        """Correlate per-service findings. EPSS/KEV enrichment is batched after
+        de-duplication in :meth:`_correlate_all` so each CVE is fetched once."""
         if not services:
             return {}
-
         tasks = [self._correlate_service(svc) for svc in services]
         results = await asyncio.gather(*tasks)
-
         vuln_map = {}
         for key, vulns in results:
             if vulns:
                 vuln_map[key] = vulns
-        # Batch EPSS + KEV enrichment across all findings in one network pass
-        all_findings = [f for vulns in vuln_map.values() for f in vulns]
-        if self.vuln_check and self.vuln_source == "online" and any(f.get("cve") for f in all_findings):
-            loop = asyncio.get_running_loop()
-            enriched = await loop.run_in_executor(None, enrich_with_epss_kev, all_findings)
-            # enrich_with_epss_kev mutates in place; map back is implicit
         return vuln_map
+
+    def _build_summary(self, unique: List[Dict]) -> Dict[str, Any]:
+        vulnerabilities = [
+            finding for finding in unique
+            if finding.get("finding_kind", "vulnerability") == "vulnerability"
+            and finding.get("cve")
+        ]
+        observations = [f for f in unique if f not in vulnerabilities]
+        by_classification = {CONFIRMED: 0, LIKELY: 0, POSSIBLE: 0}
+        by_severity: Dict[str, int] = defaultdict(int)
+        for finding in vulnerabilities:
+            classification = finding.get("classification", POSSIBLE)
+            if classification not in by_classification:
+                classification = POSSIBLE
+            by_classification[classification] += 1
+            by_severity[str(finding.get("severity", "UNKNOWN")).upper()] += 1
+        return {
+            "total_findings": len(unique),
+            "vulnerability_count": len(vulnerabilities),
+            "configuration_observation_count": len(observations),
+            "unique_cve_count": len({f["cve"] for f in vulnerabilities if f.get("cve")}),
+            "by_classification": by_classification,
+            "by_severity": dict(by_severity),
+            "kev_count": sum(1 for f in vulnerabilities if f.get("kev")),
+            "exploit_reference_count": sum(1 for f in vulnerabilities if f.get("exploit_available")),
+        }
+
+    async def _correlate_all(self, services: List[Dict]):
+        """Correlate, de-duplicate across services, enrich and summarize.
+
+        De-duplication happens before EPSS/KEV lookups so a CVE exposed on 80
+        and 443 is fetched and scored once, with port evidence preserved.
+        """
+        vuln_map = await self.correlate_vulns(services)
+        unique = index_unique_findings(vuln_map)
+        unique = [
+            finding for finding in unique
+            if finding.get("classification") in {CONFIRMED, LIKELY, POSSIBLE}
+        ]
+        if self.vuln_check and self.vuln_source == "online" and any(f.get("cve") for f in unique):
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, enrich_with_epss_kev, unique)
+        for finding in unique:
+            prioritize_finding(finding, exposure="unknown")
+        return vuln_map, unique, self._build_summary(unique)
 
     def module_classification(self, services: List[Dict]) -> Dict[str, List[str]]:
         modules = defaultdict(list)
         for svc in services:
             port = svc["port"]
+            try:
+                port = int(port)
+            except (TypeError, ValueError):
+                pass
             proto = svc["proto"]
             for mod, info in MODULE_PORTS.items():
                 if info["proto"] == proto and port in info["ports"]:
@@ -1054,7 +1447,7 @@ class NemesisScanner:
         if not self.scan_data:
             return None
         services = self.extract_services()
-        vulns = await self.correlate_vulns(services)
+        vuln_map, unique, summary = await self._correlate_all(services)
         modules = self.module_classification(services)
         return {
             "target": self.target,
@@ -1063,7 +1456,14 @@ class NemesisScanner:
             "services": [f"{s['proto']}/{s['port']} {s['name']} {s['product']} {s['version']}".strip()
                          for s in services],
             "modules": modules,
-            "vulnerabilities": vulns,
+            "vulnerabilities": vuln_map,
+            "vulnerabilities_unique": unique,
+            "summary": summary,
+            "scan_status": {
+                "complete": self._scan_complete,
+                "notes": list(self._scan_notes),
+                "services_discovered": len(services),
+            },
             "raw_services": services,
         }
 

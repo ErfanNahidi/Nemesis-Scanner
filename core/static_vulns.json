@@ -1,35 +1,161 @@
 {
-  "smb,1.0": [
-    "MS17-010 (EternalBlue) - RCE via SMBv1"
-  ],
-  "smb,3.1.1": [
-    "CVE-2020-0796 (SMBGhost) - RCE"
-  ],
-  "smb,2.0": [
-    "CVE-2017-0144 (EternalChampion/EternalSynergy)"
-  ],
-  "rdp,": [
-    "CVE-2019-0708 (BlueKeep) - RCE",
-    "CVE-2020-0610 - RCE"
-  ],
-  "dns,": [
-    "CVE-2020-1350 (SigRed) - RCE"
-  ],
-  "snmp,": [
-    "Default community strings - info disclosure"
-  ],
-  "winrm,": [
-    "CVE-2015-0010 - auth bypass (older versions)"
-  ],
-  "mssql,": [
-    "CVE-2020-0618 - RCE (Reporting Services)",
-    "CVE-2019-1068 - SQL Server RCE"
-  ],
-  "http,apache": [
-    "CVE-2021-41773 (Path Traversal/RCE in Apache 2.4.49)"
-  ],
-  "http,iis": [
-    "CVE-2017-7269 (IIS 6.0 RCE)",
-    "CVE-2015-1635 (HTTP.sys RCE)"
+  "schema": 2,
+  "entries": [
+    {
+      "id": "smbghost",
+      "service": "smb",
+      "product": "",
+      "vendor": "",
+      "version": "",
+      "cve": "CVE-2020-0796",
+      "description": "CVE-2020-0796 (SMBGhost) - RCE",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "SMB service detected; Nmap's SMB dialect/version is not the Windows build, so the affected OS build must be confirmed from the host."
+    },
+    {
+      "id": "eternalblue",
+      "service": "smb",
+      "product": "",
+      "vendor": "",
+      "version": "",
+      "cve": "CVE-2017-0144",
+      "description": "CVE-2017-0144 (EternalBlue/EternalSynergy) - RCE",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "SMB service detected; exploitation also requires SMBv1 and an affected Windows build, neither of which is proven by the service banner alone."
+    },
+    {
+      "id": "bluekeep",
+      "service": "rdp",
+      "product": "",
+      "vendor": "",
+      "version": "",
+      "cve": "CVE-2019-0708",
+      "description": "CVE-2019-0708 (BlueKeep) - RCE",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "RDP service detected; the advisory applies to specific unpatched Windows builds, which must be confirmed before escalation."
+    },
+    {
+      "id": "rdp-2020-0610",
+      "service": "rdp",
+      "product": "",
+      "vendor": "",
+      "version": "",
+      "cve": "CVE-2020-0610",
+      "description": "CVE-2020-0610 - RCE",
+      "severity": "HIGH",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "RDP service detected; affected Windows build and patch level must be confirmed."
+    },
+    {
+      "id": "winrm-2015-0010",
+      "service": "winrm",
+      "product": "",
+      "vendor": "",
+      "version": "",
+      "cve": "CVE-2015-0010",
+      "description": "CVE-2015-0010 - auth bypass (older Windows builds)",
+      "severity": "HIGH",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "WinRM service detected; the advisory applies to older Windows builds, which must be confirmed."
+    },
+    {
+      "id": "mssql-2020-0618",
+      "service": "mssql",
+      "product": "microsoft sql server",
+      "vendor": "microsoft",
+      "version": "",
+      "cve": "CVE-2020-0618",
+      "description": "CVE-2020-0618 - RCE (SQL Server Reporting Services)",
+      "severity": "HIGH",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "MSSQL service detected; the vulnerability affects Reporting Services and a specific Windows/SQL Server build, which must be confirmed."
+    },
+    {
+      "id": "mssql-2019-1068",
+      "service": "mssql",
+      "product": "microsoft sql server",
+      "vendor": "microsoft",
+      "version": "",
+      "cve": "CVE-2019-1068",
+      "description": "CVE-2019-1068 - SQL Server RCE",
+      "severity": "HIGH",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "MSSQL service detected; the affected SQL Server/Windows build must be confirmed."
+    },
+    {
+      "id": "apache-2021-41773-2449",
+      "service": "http",
+      "product": "apache httpd",
+      "vendor": "apache",
+      "version": "2.4.49",
+      "cve": "CVE-2021-41773",
+      "description": "CVE-2021-41773 (Path Traversal/RCE in Apache 2.4.49)",
+      "severity": "CRITICAL",
+      "confidence": "confirmed",
+      "source": "NVD / Apache advisory",
+      "evidence": "Detected Apache httpd version 2.4.49 is the version named in the advisory."
+    },
+    {
+      "id": "apache-2021-41773-2450",
+      "service": "http",
+      "product": "apache httpd",
+      "vendor": "apache",
+      "version": "2.4.50",
+      "cve": "CVE-2021-41773",
+      "description": "CVE-2021-41773 (Path Traversal/RCE in Apache 2.4.50)",
+      "severity": "CRITICAL",
+      "confidence": "confirmed",
+      "source": "NVD / Apache advisory",
+      "evidence": "Detected Apache httpd version 2.4.50 is affected by the incomplete fix for CVE-2021-41773."
+    },
+    {
+      "id": "iis-2017-7269",
+      "service": "iis",
+      "product": "iis",
+      "vendor": "microsoft",
+      "version": "",
+      "cve": "CVE-2017-7269",
+      "description": "CVE-2017-7269 (IIS 6.0 RCE)",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "IIS service detected; the advisory specifically affects IIS 6.0 on Windows Server 2003, which must be confirmed."
+    },
+    {
+      "id": "iis-2015-1635",
+      "service": "iis",
+      "product": "iis",
+      "vendor": "microsoft",
+      "version": "",
+      "cve": "CVE-2015-1635",
+      "description": "CVE-2015-1635 (HTTP.sys RCE)",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "IIS/HTTP.sys service detected; the affected Windows build must be confirmed."
+    },
+    {
+      "id": "sigred-2020-1350",
+      "service": "dns",
+      "product": "microsoft dns server",
+      "vendor": "microsoft",
+      "version": "",
+      "cve": "CVE-2020-1350",
+      "description": "CVE-2020-1350 (SigRed) - RCE on Microsoft DNS Server",
+      "severity": "CRITICAL",
+      "confidence": "possible",
+      "source": "vendor advisory",
+      "evidence": "Detected service/product is Microsoft DNS Server; the vulnerable Windows DNS build must be confirmed. This entry does not apply to dnsmasq, BIND, or other DNS software."
+    }
   ]
 }

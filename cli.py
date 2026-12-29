@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -9,7 +9,7 @@
 # =============================================================================
 # cli.py – Nemesis Scanner | Interactive Menu + CLI + Auto-Save in reports/
 # UI/UX inspired by Project Nemesis main dashboard
-# Requires: core.py (NemesisScanner, Reporter, VERSION) – Nemesis Scanner v4.2.0
+# Requires: core.py (NemesisScanner, Reporter, VERSION) – Nemesis Scanner v4.2.1
 # =============================================================================
 import sys
 import os

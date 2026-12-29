@@ -1,8 +1,8 @@
 # Nemesis Scanner — Full Manual / راهنمای تخصصی
 
-**Version 4.2.0** · Author: Erfan Nahidi · © 2026 — all rights reserved
+**Version 4.2.1** · Author: Erfan Nahidi · © 2026 — all rights reserved
 
-This is the technical reference. For a quick introduction see [README](README.md) (فارسی) or [README_EN.md](English).
+This is the technical reference. For a quick introduction see [README](README.md) (English) or [README_FA.md](فارسی).
 
 ---
 
@@ -429,4 +429,4 @@ The author is not liable for misuse. Redistribution of this software without the
 
 ---
 
-*Nemesis Scanner 4.2.0 — Copyright © 2026 Erfan Nahidi*
+*Nemesis Scanner 4.2.1 — Copyright © 2026 Erfan Nahidi*

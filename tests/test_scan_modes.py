@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -20,7 +20,7 @@ from core.core import (
     configure_logging,
 )
 from core.reporting import Reporter, _csv_safe
-from core.vulnerability.report_review import find_latest_report, _normalize_severity
+from core.vulnerability.report_review import find_latest_report, review_report, _normalize_severity
 
 
 class ScanModeTests(unittest.TestCase):
@@ -189,6 +189,47 @@ class ReportReviewTests(unittest.TestCase):
         normalized = _normalize_severity({"severity": "UNKNOWN", "cvss_score": 9.8})
         self.assertEqual(normalized["severity"], "CRITICAL")
 
+    def test_review_report_enriches_context_and_dedupes(self):
+        key = "tcp/80 http Apache httpd 2.4.49"
+        report = {
+            "target": "192.0.2.10",
+            "raw_services": [{
+                "proto": "tcp",
+                "port": "80",
+                "name": "http",
+                "product": "Apache httpd",
+                "version": "2.4.49",
+            }],
+            "vulnerabilities": {
+                key: [
+                    {
+                        "cve": "CVE-2021-41773",
+                        "severity": "CRITICAL",
+                        "data_source": "nse_script",
+                        "description": "old",
+                        "evidence": [],
+                    },
+                    {
+                        "cve": "CVE-2021-41773",
+                        "severity": "CRITICAL",
+                        "data_source": "local_database",
+                        "description": "new",
+                        "evidence": ["advisory"],
+                    },
+                ]
+            },
+        }
+        findings, counts = review_report(report, include_local=False, online=False)
+        self.assertEqual(len(findings), 1)
+        finding = findings[0]
+        self.assertEqual(finding["data_source"], "local_database")
+        self.assertEqual(finding["description"], "new")
+        self.assertEqual(finding["detected_product"], "Apache httpd")
+        self.assertEqual(finding["detected_version"], "2.4.49")
+        self.assertIn("advisory", finding["evidence"])
+        self.assertEqual(counts["CRITICAL"], 1)
+        self.assertEqual(counts["_configuration_observations"], 0)
+
 
 class ConfigAndLoggingTests(unittest.TestCase):
     def test_configure_logging_is_idempotent(self):
@@ -211,11 +252,15 @@ class CpeMappingTests(unittest.TestCase):
         from core.vulnerability.cpe import cpe_match_from_service, normalize_product
         self.assertEqual(
             cpe_match_from_service("http", "Apache httpd", "2.4.49"),
-            "cpe:2.3:a:apache:http_server:2.4.49",
+            "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*",
+        )
+        # CPE 2.3 formatted strings must contain all 13 components.
+        self.assertEqual(
+            cpe_match_from_service("http", "Apache httpd", "2.4.49").count(":"), 12
         )
         self.assertEqual(
             cpe_match_from_service("ssh", "OpenSSH", "8.9p1"),
-            "cpe:2.3:a:openbsd:openssh:8.9",
+            "cpe:2.3:a:openbsd:openssh:8.9:*:*:*:*:*:*:*",
         )
         self.assertEqual(normalize_product("ms-sql-s", "Microsoft SQL Server"), ("microsoft", "sql_server"))
 
@@ -322,10 +367,10 @@ class EpssKevEnrichmentTests(unittest.TestCase):
         from core.vulnerability import online
         from unittest import mock
 
-        findings = [{"cve": "CVE-1"}, {"cve": "CVE-1"}]
+        findings = [{"cve": "CVE-2021-44228"}, {"cve": "CVE-2021-44228"}]
         with mock.patch.object(online.requests, "get") as fake_get:
             response = mock.Mock()
-            response.json.return_value = {"data": [{"cve": "CVE-1", "epss": 0.5}]}
+            response.json.return_value = {"data": [{"cve": "CVE-2021-44228", "epss": 0.5}]}
             response.raise_for_status = mock.Mock()
             fake_get.return_value = response
             online._epss_memory_cache.clear()
@@ -596,5 +641,5 @@ class WatermarkTests(unittest.TestCase):
 
     def test_version_bumped(self):
         from core.core import VERSION, AUTHOR
-        self.assertEqual(VERSION, "4.2.0")
+        self.assertEqual(VERSION, "4.2.1")
         self.assertEqual(AUTHOR, "Erfan Nahidi")

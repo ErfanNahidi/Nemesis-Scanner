@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -45,6 +45,13 @@ def _services_of(report: Dict) -> set:
 def _vulns_of(report: Dict) -> Dict[str, Dict]:
     """Index findings by a stable key: CVE id when present, else description."""
     indexed = {}
+    unique = report.get("vulnerabilities_unique")
+    if isinstance(unique, list):
+        for finding in unique:
+            key = finding.get("cve") or finding.get("description", "")
+            if key:
+                indexed[key] = finding
+        return indexed
     vulnerabilities = report.get("vulnerabilities") or {}
     if isinstance(vulnerabilities, dict):
         for items in vulnerabilities.values():

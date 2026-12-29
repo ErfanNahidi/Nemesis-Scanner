@@ -1,5 +1,5 @@
 # =============================================================================
-#  Nemesis Scanner 4.2.0 - Copyright (c) 2026 Erfan Nahidi
+#  Nemesis Scanner 4.2.1 - Copyright (c) 2026 Erfan Nahidi
 #  Author: Erfan Nahidi | https://github.com/ErfanNahidi/Nemesis-Scanner
 #  Personal project of Erfan Nahidi. All rights reserved.
 #  Do not remove this notice. Redistribution without written permission
@@ -13,6 +13,8 @@ which keeps the scanner honest: no hidden background daemon is installed.
 """
 import json
 import logging
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -38,9 +40,23 @@ def _load() -> List[Dict]:
 def _save(schedules: List[Dict]) -> None:
     try:
         SCHEDULES_PATH.parent.mkdir(parents=True, exist_ok=True)
-        temporary = SCHEDULES_PATH.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(schedules, indent=2), encoding="utf-8")
-        temporary.replace(SCHEDULES_PATH)
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".nemesis-schedules-", suffix=".tmp", dir=str(SCHEDULES_PATH.parent)
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(schedules, indent=2))
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, SCHEDULES_PATH)
+        finally:
+            if os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
     except OSError as error:
         logger.warning("Could not save schedules: %s", error)
 
@@ -55,6 +71,9 @@ def add_schedule(target: str, level: str = "quick", cadence: str = "daily") -> D
         raise ValueError(f"level must be one of {VALID_LEVELS}")
     if cadence not in VALID_CADENCES:
         raise ValueError(f"cadence must be one of {VALID_CADENCES}")
+    target = str(target or "").strip()
+    if not target:
+        raise ValueError("target must not be empty")
     schedules = [s for s in _load() if s.get("target") != target]
     entry = {
         "target": target,

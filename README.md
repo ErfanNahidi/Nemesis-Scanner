@@ -2,123 +2,138 @@
 
 # 🔴 Nemesis Scanner
 
-### یه آدرس بده، بقیه‌ش با خودم.
+### Type one address. We handle the rest.
 
-**اسکنر امنیتی رایگان برای سرور، سایت و شبکه — ساده برای تازه‌کار، حرفه‌ای برای متخصص**
+**Free security scanner for servers, websites, and networks — simple for beginners, powerful for experts**
 
-[English](README_EN.md) · [راهنمای کامل](MANUAL.md)
+English · [فارسی](README_FA.md) · [Full Manual](MANUAL.md)
 
 </div>
 
-> 💻 رابط گرافیکی می‌خوای؟ نسخه GUI هم هست: [Nemesis Scanner GUI](https://github.com/ErfanNahidi/Nemesis-Scanner-GUI)
+> 💻 Prefer a GUI? There's a graphical version too: [Nemesis Scanner GUI](https://github.com/ErfanNahidi/Nemesis-Scanner-GUI)
 
 ---
 
-## چرا Nemesis؟
+## Why Nemesis?
 
-ابزارهای امنیتی معمولاً پر از فلگ و سوییچ‌اند و خروجی‌شون یه دیوار متنه که فقط متخصص می‌فهمه.
+Typical security tools bury you in flags and return walls of text only specialists can read.
 
-Nemesis این‌طوری نیست:
+Nemesis doesn't:
 
-- 🎯 **یه آدرس بده، Enter بزن، تمام** — مسیر درست خودش انتخاب می‌شه
-- 💬 نتیجه‌ها با **زبان آدمیزاد** توضیح داده می‌شن: یعنی چی و چرا مهمه
-- 🧰 سرور، سایت، دامنه، ساب‌دامین — همه توی یه ابزار
-- 🆓 **کاملاً رایگان** — هیچ API Key لازم نیست
-
----
-
-## چیکار می‌کنه؟
-
-**اسکن پورت و سرویس** — پورت‌های باز هر دستگاه و نرم‌افزاری که پشت هر پورت اجرا می‌شه
-
-**تشخیص آسیب‌پذیری** — تطبیق دقیق نرم‌افزارها با دیتابیس CVE؛ بدون هشدار الکی
-
-**اولویت‌بندی واقعی** — نمی‌گه ۵۰ تا باگ داری؛ می‌گه **این ۳ تا رو امروز درست کن** (با EPSS و KEV)
-
-**تحلیل کامل وب‌سایت** — اطلاعات مالک دامنه (WHOIS)، رکوردهای DNS، ساب‌دامین‌های مخفی، گواهی TLS، تشخیص تکنولوژی‌ها و WAF
-
-**بازرسی امنیت سایت** — چک ۳۳ مسیر حساس، security header ها، cookie ها، امنیت ایمیل (SPF/DMARC)
-
-**مقایسه دو اسکن (Scan Diff)** — از اسکن قبلی تا الان چه پورت جدیدی باز شده، چه مشکلی رفع شده
-
-**مسیر حمله (Attack Path)** — یافته‌های پراکنده تبدیل می‌شن به روایت «مهاجم چطور وارد می‌شه»
-
-**اسکن دوره‌ای** — یه بار هدف رو بده، هر روز یا هر هفته خودش چک بشه
-
-**گزارش کامل** — JSON / CSV / HTML با جزئیات فنی
+- 🎯 **Type one address, press Enter, done** — the right flow picks itself
+- 💬 Results explained in **plain language**: what it means and why it matters
+- 🧰 Servers, websites, domains, subdomains — one tool
+- 🆓 **Completely free** — no API key required
 
 ---
 
-## ۳۰ ثانیه تا اولین اسکن
+## What It Does
+
+**Port & service scanning** — Open doors on a device and the software behind each one.
+
+**Evidence-based vulnerability detection** — Exact product/version matching against NVD and local advisories. A CVE is confirmed only when the detected vendor/product is named by the CVE configuration, the version falls inside an affected range, and no explicit non-vulnerable CPE excludes it. No keyword-guessing, no false alarms.
+
+**Real-world prioritization** — Doesn't just say "50 bugs"; tells you **fix these 3 today**. EPSS and KEV are properties of the CVE record, never treated as proof that your target is vulnerable.
+
+**Full web intelligence** — Domain owner (WHOIS), DNS records, hidden subdomains, TLS certificates, technology and WAF detection.
+
+**Website security audit** — 33 sensitive paths, security headers, cookies, email security (SPF/DMARC).
+
+**Scan diff** — What opened and what got fixed since your last scan.
+
+**Attack-path stories** — Scattered findings become a "how they'd get in" narrative.
+
+**Scheduled scans** — Add a target once; it checks itself daily or weekly.
+
+**Full reports** — JSON / CSV / HTML with complete technical detail.
+
+---
+
+## 30 Seconds to Your First Scan
 
 ```bash
 pip install -r requirements.txt
 python3 cli.py
 ```
 
-گزینه **۴** (Quick Check) رو بزن → آدرس بده → تموم.
+Pick **option 4** (Quick Check) → type an address → done.
 
-همین.
-
----
-
-## دو دنیا توی یه منو
-
-**تازه‌کاری؟** هر گزینه یه جمله‌ی ساده داره. `?` رو بزن تا همه‌چیز توضیح داده بشه. `glossary` رو تایپ کن تا معنی اصطلاح‌ها رو ببینی: پورت چیه؟ CVE چیه؟
-
-**حرفه‌ای‌ای؟** کنار هر گزینه یادداشت فنی هست. مستقیم تایپ کن: `scan 1.2.3.4` یا `web example.com`. خط فرمان کامل با `--diff` و `--run-schedules`.
+That's it.
 
 ---
 
-## نصب
+## Two Worlds in One Menu
+
+**New to security?** Every option has one plain sentence. Press `?` for the help card. Type `glossary` for plain definitions: what's a port? What's a CVE?
+
+**Expert?** Technical notes beside every option. Type direct commands: `scan 1.2.3.4` or `web example.com`. Full CLI with `--diff` and `--run-schedules`.
+
+---
+
+## What's New in 4.2.1
+
+- **Scan reliability:** Nmap is now always invoked with the target; hosts no longer look unreachable because of a missing argument.
+- **Crash fixes:** malformed DNS responses, legacy saved reports, and missing report sections no longer raise exceptions.
+- **False-positive fix:** a short DNS error reply is no longer reported as a successful zone transfer.
+- **CPE 2.2 support** for legacy advisory data.
+- **Attack-surface modules** are populated again (string/integer port mismatch fixed).
+- **Security hardening:** SSRF-safe redirects, CR/LF-safe WHOIS, private/atomic history and schedule files, no socket leaks.
+- **Performance:** DNS enumeration and sensitive-path probes run concurrently in bounded pools.
+- **99 automated tests** (up from 54).
+
+Full details: [4.2.1 changelog](CHANGES_4.2.1_simple.md)
+
+---
+
+## Install
 
 ```bash
 # Debian/Ubuntu
-sudo apt install ./dist/nemesis-scanner-cli_4.2.0_amd64.deb
+sudo apt install ./dist/nemesis-scanner-cli_4.2.1_amd64.deb
 
 # Fedora
-sudo dnf install ./dist/nemesis-scanner-cli-4.2.0-1.x86_64.rpm
+sudo dnf install ./dist/nemesis-scanner-cli-4.2.1-1.x86_64.rpm
 
 # Arch
-sudo pacman -U ./dist/nemesis-scanner-cli-4.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./dist/nemesis-scanner-cli-4.2.1-1-x86_64.pkg.tar.zst
 
-# یا از سورس
+# Or from source
 git clone https://github.com/ErfanNahidi/Nemesis-Scanner.git
 cd Nemesis-Scanner/CLI && pip install -r requirements.txt && python3 cli.py
 ```
 
-**پیش‌نیاز:** Nmap روی سیستم نصب باشه.
+**Requirement:** Nmap installed on the system.
 
-جزئیات بیشتر: [راهنمای کامل](MANUAL.md)
-
----
-
-## واقعاً رایگان
-
-دیتابیس ملی آسیب‌پذیری‌ها (NVD)، EPSS و لیست KEV همه رایگان‌ان و بدون کلید کار می‌کنن. اگه بعداً خواستی key شخصی‌ات رو اضافه کنی، از منوی **API & data sources** — امن روی سیستم خودت ذخیره می‌شه.
+More details: [Full Manual](MANUAL.md)
 
 ---
 
-## برای کی؟
+## Truly Free
 
-🏢 ادمین شبکه‌ای که می‌خواد بفهمه سرورهاش چه پورت‌هایی باز گذاشتن
-🌐 صاحب سایتی که نمی‌دونه سایتش چه اطلاعاتی نشون می‌ده
-🎓 دانشجوی امنیتی که می‌خواد واقعی یاد بگیره
-🔧 متخصصی که یه ابزار recon سریع می‌خواد
+The national vulnerability database (NVD), EPSS, and CISA's KEV list are all free and work with no key. Want faster requests or exploit details later? Add your own key from the **API & data sources** menu — stored securely on your machine.
 
 ---
 
-## ⚠️ فقط با مجوز
+## Who Is It For?
 
-این ابزار برای **سیستم‌های خودت** یا با **اجازه‌ی کتبی** ساخته شده. اسکن بدون مجوز غیرقانونیه. همه‌ی probe ها فقط خوندنی (read-only) هستن و هیچ تغییری توی هدف ایجاد نمی‌کنن.
+🏢 Network admins checking which doors their servers left open
+🌐 Website owners checking what their site leaks
+🎓 Security students who want to learn for real
+🔧 Professionals who want a fast recon workflow
+
+---
+
+## ⚠️ Authorized Use Only
+
+Built for **systems you own** or have **written permission** to test. Unauthorized scanning is illegal. All probes are read-only.
 
 ---
 
 <div align="center">
 
-**نویسنده: Erfan Nahidi** · [GitHub](https://github.com/ErfanNahidi/Nemesis-Scanner)
-© ۲۰۲۶ — پروژه شخصی، تمامی حقوق محفوظ است.
+**Author: Erfan Nahidi** · [GitHub](https://github.com/ErfanNahidi/Nemesis-Scanner)
+© 2026 — personal project, all rights reserved.
 
-[English](README_EN.md) · [راهنمای کامل](MANUAL.md)
+English · [فارسی](README_FA.md) · [Full Manual](MANUAL.md)
 
 </div>
